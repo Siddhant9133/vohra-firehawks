@@ -14,8 +14,12 @@ const bookingApi: Plugin = {
   },
 }
 
+/** VITE_SHOWCASE=1 makes the copy for GitHub Pages: no booking, no owner page, in a folder of its own. */
+const pages = process.env.VITE_SHOWCASE === '1'
+
 export default defineConfig({
+  base: pages ? '/vohra-firehawks/' : '/',
   plugins: [react(), bookingApi],
   // The older target keeps media queries in the form that iPhones before iOS 16.4 understand
-  build: { cssTarget: ['chrome100', 'safari15'], rollupOptions: { input: ['index.html', 'owner.html'] } },
+  build: { outDir: pages ? 'dist-pages' : 'dist', cssTarget: ['chrome100', 'safari15'], rollupOptions: { input: pages ? ['index.html'] : ['index.html', 'owner.html'] } },
 })

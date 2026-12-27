@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { allHours, clock, formats, isWeekend, longDate, mobile, priceOf, rupees, totalOf, venue, type Format } from '../../shared/venue'
+import { contact, showcase } from '../content/site'
 import { ApiError, call, messageOf, type Booking as Booked } from '../lib/api'
 import { dayName, span, type BookingState } from '../lib/useBooking'
 import { Field } from './Field'
@@ -80,7 +81,14 @@ export function Booking({ booking }: { booking: BookingState }) {
           <p>From first light to midnight. Pick an hour, then carry on into the next ones to play longer, up to {venue.maxHours} in a row.</p>
         </div>
 
-        {done ? (
+        {showcase ? (
+          <div className="soon pane">
+            <h3>Online booking opens soon</h3>
+            <p>{contact.phone ? 'Until then, call or message us and we will keep your hour.' : 'We are getting it ready. The prices are already here, and you can work out your share below.'}</p>
+            {contact.phone && <a className="button" href={`https://wa.me/91${contact.phone}`} target="_blank" rel="noopener">Message on WhatsApp</a>}
+            <a className={`button ${contact.phone ? 'quiet' : ''}`} href="#play">Work out the price</a>
+          </div>
+        ) : done ? (
           <div ref={result} tabIndex={-1} className="done">
             <Ticket booking={done} />
             <button type="button" className="button quiet" onClick={() => { setDone(null); booking.pick(date, []) }}>Book another slot</button>
@@ -163,7 +171,7 @@ export function Booking({ booking }: { booking: BookingState }) {
             </form>
           </div>
         )}
-        <ManageBooking onChange={() => void refresh()} />
+        {!showcase && <ManageBooking onChange={() => void refresh()} />}
       </div>
     </section>
   )

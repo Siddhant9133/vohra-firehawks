@@ -1,5 +1,8 @@
 import type { Format } from '../../shared/venue'
 
+/** True for the copy on GitHub Pages. There is no booking server there, so it must not take bookings. */
+export const showcase = import.meta.env.VITE_SHOWCASE === '1'
+
 /**
  * Words and contact details. Hours, prices and booking rules are in shared/venue.ts.
  * An empty contact detail shows as "coming soon", and its button stays away.

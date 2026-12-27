@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { allHours, bookableDates, clock, longDate, startOf, venue, type Format } from '../../shared/venue'
+import { showcase } from '../content/site'
 import { call } from './api'
 
 export type SlotState = 'open' | 'taken' | 'past'
@@ -26,6 +27,7 @@ export function useBooking() {
   }, [])
 
   useEffect(() => {
+    if (showcase) return
     void refresh()
     const again = () => document.visibilityState === 'visible' && void refresh()
     const timer = setInterval(again, 45_000)

@@ -54,6 +54,10 @@ Run `npm run build` and restart after a change.
 - The server sends no messages. The owner page looks for new bookings every 10 seconds, whatever day they are for, and rings if alerts are on. It has to be open for that.
 - Bookings hold names and phone numbers. They are in `data/bookings.db`: back this file up and keep it private.
 
+## GitHub Pages
+
+`.github/workflows/pages.yml` puts a showcase copy on GitHub Pages after every push. Pages cannot run the booking server, so that copy says "Online booking opens soon" and has no owner page. To build it here: `VITE_SHOWCASE=1 npx vite build`.
+
 ## Hosting
 
 It needs a host that runs Node all the time and keeps files on a persistent disk (a VPS, or Render or Railway with a disk). Vercel and Netlify do not keep the database file. Set `OWNER_PASSWORD`, `DATABASE` (a path on the disk) and `TRUST_PROXY=1`, and serve it over HTTPS.
