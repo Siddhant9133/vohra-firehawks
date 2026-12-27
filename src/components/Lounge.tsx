@@ -35,7 +35,7 @@ export function Lounge({ booking }: { booking: BookingState }) {
   const padCanvas = useRef<HTMLCanvasElement>(null)
   const video = useRef<HTMLVideoElement>(null)
   const sound = useRef<Sound | null>(null)
-  const now = useRef({ game: 0, inView: false, playing: false })
+  const now = useRef({ game: 0, inView: false, playing: false, ended: -1e9 })
   /** Who is holding what: fingers by their number, the keyboard, and a real controller. */
   const hands = useRef({ keys: new Set<string>(), stick: null as { id: number; x: number; y: number; at: [number, number] } | null, arrow: null as { id: number; which: number } | null, fire: new Map<number, number>() })
 
@@ -54,6 +54,7 @@ export function Lounge({ booking }: { booking: BookingState }) {
       const key = `vf-best-${GAMES[now.current.game].film}`
       const before = read(key)
       if (score > before) try { localStorage.setItem(key, String(score)) } catch { /* A private window keeps nothing */ }
+      now.current.ended = performance.now()
       setResult({ words, best: Math.max(before, score), record: score > before && score > 0 })
       halt()
     },
@@ -121,8 +122,14 @@ export function Lounge({ booking }: { booking: BookingState }) {
       pad.current?.point(x, y)
     }
     const key = (event: KeyboardEvent) => {
-      if (!now.current.playing || event.ctrlKey || event.metaKey || event.altKey) return
+      if (event.ctrlKey || event.metaKey || event.altKey) return
       const name = event.key.length === 1 ? event.key.toLowerCase() : event.key
+      if (!now.current.playing) {
+        // Fingers are still on the keys when a round ends: that must not scroll the result away
+        const since = performance.now() - now.current.ended
+        if ((name in KEYS || name === ' ') && (since < 1500 || (event.repeat && since < 6000))) event.preventDefault()
+        return
+      }
       if (name === 'Escape') return stop()
       if (!(name in KEYS) && name !== ' ') return
       event.preventDefault()

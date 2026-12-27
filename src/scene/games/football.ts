@@ -263,7 +263,8 @@ export async function createFootball({ on, over, small }: Hooks): Promise<Game> 
     s.time += dt
     clock.value = s.time
     const input = s.playing ? given : think()
-    if (s.playing && s.phase !== 'after') { s.left -= dt; if (s.left <= 0) return finish() }
+    // A shot that is in the air when time runs out still counts
+    if (s.playing) { s.left = Math.max(0, s.left - dt); if (s.left === 0 && s.phase === 'run') return finish() }
     s.ready = Math.max(0, s.ready - dt)
     boards.offset.x = (s.time * 0.018) % 1
 
