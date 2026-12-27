@@ -58,7 +58,7 @@ async function both(path: string, body?: Record<string, unknown> | ((side: 0 | 1
   assert.deepEqual(tidy(b, 1), tidy(a, 0), `${path} ${JSON.stringify(say(1))}`)
   return b
 }
-const game = { date: addDays(today, 1), hours: [19, 20], name: 'Test Captain', phone: '+91 98765 43210', team: 'Tigers', players: 12, format: 'Friendly match' }
+const game = { date: addDays(today, 1), net: 'arm', begins: 1140, overs: 40, name: 'Test Captain', phone: '+91 98765 43210', team: 'Tigers', players: 12 }
 
 test('the setup in the repository is up to date with the prices and rules', () => {
   assert.equal(readFileSync(new URL('../supabase/setup.sql', import.meta.url), 'utf8').replace(/\r\n/g, '\n'), setupSql(), 'Run: node scripts/setup-sql.ts')
@@ -66,22 +66,22 @@ test('the setup in the repository is up to date with the prices and rules', () =
 
 test('customers: the database answers just like the server', async () => {
   await both('/availability')
-  assert.equal((await both('/bookings', game)).data.amount, 3000)
-  await both('/bookings', { ...game, hours: [20, 21] }) // an overlap books nothing
-  assert.deepEqual((await both('/availability')).data.taken[game.date], [19, 20])
+  assert.equal((await both('/bookings', game)).data.amount, 650)
+  await both('/bookings', { ...game, begins: 1200, overs: 40 }) // an overlap books nothing
+  assert.deepEqual((await both('/availability')).data.busy[game.date].arm, [[1140, 1245]])
   const day = addDays(today, 2)
   for (const change of [
-    { date: today, hours: [9] }, { date: today, hours: [10] }, { date: '2027-02-30' }, { date: addDays(today, 14) }, { date: addDays(today, -1) }, { date: 5 }, { date: undefined }, { hours: [8, 10] }, { hours: [23, 24] }, { hours: [5] },
-    { hours: [6, 7, 8, 9, 10] }, { hours: [] }, { hours: 'x' }, { hours: ['7'] }, { hours: [7.5] }, { hours: [8, 7] }, { phone: '123' }, { phone: '' }, { phone: undefined }, { name: '' }, { name: ' A ' }, { name: 7 }, { players: 0 }, { players: 41 }, { players: 2.5 }, { players: 'x' }, { format: 'Chess' }, { format: undefined },
-  ]) await both('/bookings', { ...game, date: day, hours: [8], ...change })
-  await both('/bookings', { ...game, date: addDays(today, 3), hours: [15, 16, 17, 18], name: "  Asha   O'Neil; drop table  ", phone: '09876543211', team: '', players: '7' }) // Saturday, across two prices
-  await both('/bookings', { ...game, date: today, hours: [14], phone: '9000000001' })
+    { date: today, begins: 540 }, { date: today, begins: 600 }, { date: '2027-02-30' }, { date: addDays(today, 14) }, { date: addDays(today, -1) }, { date: 5 }, { date: undefined }, { net: undefined }, { net: 'turf' }, { net: 'turf', begins: 480, overs: 20 },
+    { phone: '123' }, { phone: '' }, { phone: undefined }, { name: '' }, { name: ' A ' }, { name: 7 }, { players: 0 }, { players: 13 }, { players: 2.5 }, { players: 'x' },
+  ]) await both('/bookings', { ...game, date: day, begins: 480, overs: 20, ...change })
+  await both('/bookings', { ...game, date: addDays(today, 3), begins: 900, overs: 50, name: "  Asha   O'Neil; drop table  ", phone: '09876543211', team: '', players: '7' }) // Saturday, the same price
+  await both('/bookings', { ...game, date: today, begins: 840, overs: 20, phone: '9000000001' })
   for (const body of [(s: 0 | 1) => ({ ref: refs[0][s], phone: '9876543210' }), (s: 0 | 1) => ({ ref: refs[0][s].toLowerCase(), phone: '9876543210' }), (s: 0 | 1) => ({ ref: refs[0][s], phone: '9876543219' }), { ref: 'VF-NONE22', phone: '9876543210' }, {}]) await both('/bookings/find', body)
   await both('/bookings/cancel', (s) => ({ ref: refs[2][s], phone: '9000000001' })) // too late: today at 2 PM
   assert.equal((await both('/bookings/cancel', (s) => ({ ref: refs[0][s], phone: '9876543210' }))).data.status, 'cancelled')
   await both('/bookings/cancel', (s) => ({ ref: refs[0][s], phone: '9876543210' }))
   await both('/bookings', game) // free again
-  for (const hour of [6, 7, 8, 9]) await both('/bookings', { ...game, date: addDays(today, 5), hours: [hour] }) // the fourth is one too many
+  for (const hour of [6, 7, 8, 9]) await both('/bookings', { ...game, date: addDays(today, 5), begins: hour * 60, overs: 20 }) // the fourth is one too many
   await both('/availability')
 })
 
@@ -92,14 +92,12 @@ test('nets: the database answers just like the server', async () => {
   await both('/bookings', { ...net, begins: 1165 })
   await both('/bookings', { ...net, begins: 1160, phone: '9222222222' }) // an overlap
   await both('/bookings', { ...net, net: 'bowl', begins: 1160, phone: '9222222222', format: 'Chess' }) // another net. What they play is known
-  await both('/bookings', { ...game, date: net.date, hours: [19], phone: '9222222223' }) // a match needs all of them
-  await both('/bookings', { ...game, date: net.date, hours: [21], phone: '9222222223' })
+  await both('/bookings', { ...net, net: 'turf', begins: 1260, overs: 20, phone: '9222222223' }) // nobody gets all of them
   await both('/bookings', { ...net, net: 'machine', begins: 1290, phone: '9222222223' })
   for (const change of [{ overs: 5 }, { overs: 12 }, { overs: 15 }, { overs: 25 }, { overs: 50 }, { overs: 55 }, { overs: '10' }, { overs: undefined }, { begins: 361 }, { begins: 355 }, { begins: 1415 }, { begins: 1410 }, { begins: '600' }, { begins: undefined }, { net: 'ps' }, { net: 7 }, { net: null }, { date: today, begins: 605 }, { players: 0 }])
     await both('/bookings', { ...net, date: addDays(today, 9), begins: 600, phone: `9${String(visitor).padStart(9, '3')}`, ...change })
-  const { busy, taken } = (await both('/availability')).data
-  assert.deepEqual(busy[net.date], { arm: [[1080, 1195], [1260, 1320]], machine: [[1260, 1320]], bowl: [[1160, 1190], [1260, 1320]] })
-  assert.deepEqual(taken[net.date], [18, 19, 21])
+  const { busy } = (await both('/availability')).data
+  assert.deepEqual(busy[net.date], { arm: [[1080, 1195]], machine: [[1290, 1320]], bowl: [[1160, 1190]] })
 })
 
 test('a database from before keeps its bookings, its closed hours and what was free', async () => {
@@ -127,19 +125,19 @@ test('the owner: the database answers just like the server', async () => {
   await real('/owner/login', { password: 'a good password' })
   session = (await ask('/owner/login', { password: 'a good password' })).data.session
   assert.ok(session.length > 40)
-  const walkIn = { ...game, date: today, hours: [10], name: 'Ravi', phone: '', team: '' }
+  const walkIn = { ...game, date: today, begins: 600, overs: 20, name: 'Ravi', phone: '', team: '' }
   await both('/owner/bookings', walkIn)
   await both('/owner/bookings', walkIn)
-  await both('/owner/bookings', { ...walkIn, date: '2026-12-31', hours: [6, 7, 8, 9, 10, 11], amount: 5000, paid: true })
+  await both('/owner/bookings', { ...walkIn, date: '2026-12-31', begins: 360, overs: 50, amount: 5000, paid: true })
   await both('/owner/bookings', { ...walkIn, date: '2027-01-02', name: '100% Zed', amount: 0 })
-  await both('/owner/bookings', { ...walkIn, date: '2027-01-02', hours: [12], phone: '98765 43210', amount: null })
-  for (const change of [{ amount: -1 }, { amount: 1.5 }, { amount: '900' }, { amount: 500_001 }, { phone: '12' }, { name: '' }, { hours: [] }, { hours: [6, 8] }, { date: '2030-01-01' }, { date: 'x' }, { players: 99 }]) await both('/owner/bookings', { ...walkIn, hours: [21], ...change })
+  await both('/owner/bookings', { ...walkIn, date: '2027-01-02', begins: 720, overs: 20, phone: '98765 43210', amount: null })
+  for (const change of [{ amount: -1 }, { amount: 1.5 }, { amount: '900' }, { amount: 500_001 }, { phone: '12' }, { name: '' }, { overs: 11 }, { net: 'turf' }, { date: '2030-01-01' }, { date: 'x' }, { players: 99 }]) await both('/owner/bookings', { ...walkIn, begins: 1260, overs: 20, ...change })
   const slot = { date: addDays(today, 4), begins: 720, mins: 60 }
   await both('/owner/block', slot)
   await both('/owner/block', slot)
   await both('/owner/block', { ...slot, begins: 1440 })
   await both('/owner/block', { begins: 720, mins: 60 })
-  await both('/bookings', { ...game, date: slot.date, hours: [11, 12], phone: '9111111111' })
+  await both('/bookings', { ...game, date: slot.date, begins: 660, overs: 40, phone: '9111111111' })
   await both('/owner/block', { ...slot, begins: 780 })
   await both('/owner/unblock', { ...slot, begins: 780 })
   await both('/owner/unblock', { ...slot, begins: 840 })

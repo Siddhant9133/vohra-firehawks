@@ -9,7 +9,7 @@ import { createClient } from '@libsql/client'
 import { createApi } from '../server/api.ts'
 import { connect, onlineDb } from '../server/db.ts'
 import { openStore } from '../server/store.ts'
-import { addDays, startOf, takenHours } from '../shared/venue.ts'
+import { addDays, startOf } from '../shared/venue.ts'
 
 // Turso's own client, on a file instead of over the internet
 const today = '2027-01-06'
@@ -33,14 +33,14 @@ async function start(password = 'test-only') {
   }
 }
 const date = addDays(today, 1)
-const game = { date, hours: [19, 20], name: 'Test Captain', phone: '9876543210', team: '', players: 12, format: 'Friendly match' }
+const game = { date, net: 'arm', begins: 1140, overs: 40, name: 'Test Captain', phone: '9876543210', team: '', players: 12 }
 
 test('online: one team gets the slot, and an overlap leaves nothing behind', async () => {
   const send = await start()
   const answers = await Promise.all(Array.from({ length: 6 }, (_, i) => send('/bookings', { ...game, phone: `987654321${i}` })))
   assert.deepEqual(answers.map((a) => a.status).sort(), [201, 409, 409, 409, 409, 409])
   assert.equal(await store.book({ date, net: 'turf', overs: 0, begins: 1080, mins: 120, name: 'B', phone: '9', team: '', format: 'x', players: 1, amount: 1 }), null)
-  assert.deepEqual(takenHours((await store.busy(date, 1))[date]), [19, 20])
+  assert.deepEqual((await store.busy(date, 1))[date], { arm: [[1140, 1245]], machine: [], bowl: [] })
   assert.equal((await store.day(date)).bookings.length, 1)
 })
 
@@ -48,10 +48,10 @@ test('online: the owner page works, sees a change at once, and survives a restar
   let send = await start()
   const { cookie } = await send('/owner/login', { password: 'test-only' })
   const overview = async () => (await send('/owner/overview', undefined, { cookie })).body
-  assert.equal((await overview()).sums.month.amount, 3000)
-  const made = await send('/owner/bookings', { ...game, date: today, hours: [9], phone: '', amount: 900 }, { cookie })
+  assert.equal((await overview()).sums.month.amount, 650)
+  const made = await send('/owner/bookings', { ...game, date: today, begins: 540, overs: 20, phone: '', amount: 900 }, { cookie })
   assert.equal(made.status, 201)
-  assert.deepEqual([(await overview()).sums.month.amount, (await overview()).unpaid.amount], [3900, 900])
+  assert.deepEqual([(await overview()).sums.month.amount, (await overview()).unpaid.amount], [1550, 900])
   assert.equal((await send('/owner/paid', { ref: made.body.ref, paid: true }, { cookie })).body.ok, true)
   assert.equal((await overview()).unpaid.count, 0)
   assert.equal((await send('/owner/search', { words: 'captain' }, { cookie })).body.found.length, 2)
@@ -60,7 +60,7 @@ test('online: the owner page works, sees a change at once, and survives a restar
   assert.equal((await send('/owner/block', { date, begins: 360, mins: 60 }, { cookie })).status, 409)
   assert.equal((await send('/owner/unblock', { date, begins: 360, mins: 60 }, { cookie })).body.ok, true)
   await send('/owner/cancel', { ref: made.body.ref }, { cookie })
-  assert.equal((await overview()).sums.month.amount, 3000)
+  assert.equal((await overview()).sums.month.amount, 650)
 
   assert.equal((await (await start('another password'))('/owner/overview', undefined, { cookie })).status, 401)
   send = await start()
@@ -72,7 +72,7 @@ test('online: the owner page works, sees a change at once, and survives a restar
 
 test('many bookings at once do not get one number past its limit', async () => {
   const send = await start()
-  const answers = await Promise.all(Array.from({ length: 10 }, (_, i) => send('/bookings', { ...game, date: addDays(today, 3), hours: [8 + i], phone: '9000000009' })))
+  const answers = await Promise.all(Array.from({ length: 10 }, (_, i) => send('/bookings', { ...game, date: addDays(today, 3), begins: 480 + i * 60, overs: 20, phone: '9000000009' })))
   const { venue } = await import('../shared/venue.ts')
   assert.equal(answers.filter((a) => a.status === 201).length, venue.maxPerPhone)
 })

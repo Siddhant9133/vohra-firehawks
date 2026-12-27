@@ -25,7 +25,7 @@ function freeBits(taken: Range[]) {
   return bits
 }
 
-/** One day, with a lane for each net. Free time can be booked with a tap, booked time opens. A match lies over all the lanes. */
+/** One day, with a lane for each net. Free time can be booked with a tap, booked time opens. A booking from before the nets were sold one by one lies over all the lanes. */
 export function DayBoard({ date, setDate, day, overview, show, act }: Props) {
   const { today, minute } = overview
   const ready = day?.date === date

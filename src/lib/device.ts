@@ -29,7 +29,7 @@ const cipher = (key: string) => crypto.subtle.importKey('raw', toBytes(key), 'AE
 
 const piecesOf = ({ date, net, begins, mins }: { date: string; net: Kind; begins: number; mins: number }): Piece[] =>
   netsOf(net).flatMap((one) => Array.from({ length: mins / PIECE }, (_, i) => ({ date, net: one, at: begins + i * PIECE })))
-/** In boxes from before the nets had their own times, everything is an hour of the whole turf. */
+/** In boxes from before the nets had their own times, everything is an hour of all the nets. */
 const upToDate = ({ bookings, closed }: { bookings: (Booking & { start: number; hours: number })[]; closed: (Piece | { date: string; hour: number })[] }): Kept => ({
   bookings: bookings.map((b) => (b.net ? b : { ...b, net: 'turf', overs: 0, begins: b.start * 60, mins: b.hours * 60 })),
   closed: closed.flatMap((one) => ('hour' in one ? piecesOf({ date: one.date, net: 'turf', begins: one.hour * 60, mins: 60 }) : one)),

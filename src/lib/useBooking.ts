@@ -1,20 +1,17 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { allHours, bookableDates, kindFree, longDate, minuteAt, momentOf, netMinutes, startOf, startsFor, timeOf, todayAt, venue, type Busy, type Format, type Kind } from '../../shared/venue'
+import { bookableDates, longDate, minuteAt, momentOf, netMinutes, startsFor, timeOf, todayAt, venue, type Busy, type Net } from '../../shared/venue'
 import { showcase } from '../content/site'
 import { call } from './api'
 
-export type SlotState = 'open' | 'taken' | 'past'
 export type BookingState = ReturnType<typeof useBooking>
 
-/** Availability from the server, and the day, time and game the visitor has picked. The whole turf goes by the hour, a net by overs. */
+/** Availability from the server, and the net, overs, day and time the visitor has picked. */
 export function useBooking() {
   const [now, setNow] = useState(Date.now)
   const [busy, setBusy] = useState<Record<string, Busy> | null>(null)
   const [failed, setFailed] = useState(false)
   const [pickedDate, setPickedDate] = useState<string | null>(null)
-  const [hours, setHours] = useState<number[]>([])
-  const [format, setFormat] = useState<Format>('Friendly match')
-  const [kind, setKind] = useState<Kind>('turf')
+  const [net, setNet] = useState<Net>(venue.nets.ids[0])
   const [overs, setOvers] = useState<number>(venue.nets.least)
   const [begins, setBegins] = useState<number | null>(null)
 
@@ -43,49 +40,38 @@ export function useBooking() {
   }, [refresh])
 
   const dates = useMemo(() => bookableDates(now), [now])
-  const stateOf = useCallback(
-    (date: string, hour: number): SlotState => (startOf(date, hour) <= now ? 'past' : busy?.[date] && !kindFree(busy[date], 'turf', hour * 60, hour * 60 + 60) ? 'taken' : 'open'),
-    [now, busy],
-  )
-  const openHours = useCallback((date: string) => allHours.filter((hour) => stateOf(date, hour) === 'open'), [stateOf])
-  /** When the chosen overs can start on the chosen net. */
-  const startsOn = useCallback((date: string) => {
-    if (kind === 'turf' || !busy?.[date]) return []
-    return startsFor(busy[date][kind], netMinutes(overs), date === todayAt(now) ? minuteAt(now) + 5 : undefined).filter((at) => momentOf(date, at) > now)
-  }, [kind, overs, busy, now])
-  const left = useCallback((date: string) => (kind === 'turf' ? openHours(date) : startsOn(date)).length, [kind, openHours, startsOn])
+  /** When some overs can start on a net. */
+  const startsOn = useCallback((date: string, on: Net, count: number) => {
+    if (!busy?.[date]) return []
+    return startsFor(busy[date][on], netMinutes(count), date === todayAt(now) ? minuteAt(now) + 5 : undefined).filter((at) => momentOf(date, at) > now)
+  }, [busy, now])
+  const left = useCallback((date: string) => startsOn(date, net, overs).length, [startsOn, net, overs])
+  /** The first free time on any of the nets. */
+  const next = useMemo(() => {
+    for (const day of dates) {
+      const free = venue.nets.ids.flatMap((on) => startsOn(day, on, venue.nets.least).slice(0, 1).map((at) => ({ date: day, net: on, at })))
+      if (free.length) return free.reduce((first, one) => (one.at < first.at ? one : first))
+    }
+  }, [dates, startsOn])
   // The first day with something left, unless the visitor chose one
   const date = pickedDate && dates.includes(pickedDate) ? pickedDate : (dates.find(left) ?? dates[0])
-  const starts = useMemo(() => startsOn(date), [startsOn, date])
-  // Hours that somebody else took in the meantime drop out
-  const selected = useMemo(() => (hours.every((hour) => stateOf(date, hour) === 'open') ? hours : []), [hours, date, stateOf])
+  const starts = useMemo(() => startsOn(date, net, overs), [startsOn, date, net, overs])
 
   const pickDate = (next: string) => {
     if (next === date) return
     setPickedDate(next)
-    setHours([])
     setBegins(null)
   }
-  /** Goes to the whole turf or a net, and to some overs. */
-  const choose = (next: Kind, count = overs) => {
-    setKind(next)
+  /** Goes to a net, and to some overs. */
+  const choose = (on: Net, count = overs) => {
+    setNet(on)
     setOvers(count)
   }
-  /** Taps next to the selection make it longer, taps on its ends make it shorter, others start again. */
-  const toggleHour = (hour: number) => {
-    setPickedDate(date)
-    const first = selected[0]
-    const last = selected.at(-1)
-    if (first === undefined || last === undefined) return setHours([hour])
-    if (hour === last) return setHours(selected.slice(0, -1))
-    if (hour === first) return setHours(selected.slice(1))
-    const longer = hour === last + 1 ? [...selected, hour] : hour === first - 1 ? [hour, ...selected] : null
-    setHours(longer && longer.length <= venue.maxHours ? longer : [hour])
-  }
-  const pick = (day: string, next: number[]) => {
-    setKind('turf')
-    setPickedDate(day)
-    setHours(next)
+  const pickNext = () => {
+    if (!next) return
+    choose(next.net, venue.nets.least)
+    setPickedDate(next.date)
+    setBegins(next.at)
   }
 
   // Other overs, or somebody else's booking, can take the start time off the list
@@ -96,8 +82,8 @@ export function useBooking() {
   }
 
   return {
-    kind, overs, choose, starts, start, pickStart, left, busyOn: (net: Kind) => (net === 'turf' ? [] : (busy?.[date]?.[net] ?? [])),
-    ready: busy !== null, failed, refresh, now, dates, date, hours: selected, format, setFormat, stateOf, openHours, pickDate, toggleHour, pick,
+    net, overs, choose, starts, start, pickStart, left, next, pickNext, taken: busy?.[date]?.[net] ?? [],
+    ready: busy !== null, failed, refresh, now, dates, date, pickDate,
   }
 }
 

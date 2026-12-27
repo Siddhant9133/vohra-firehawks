@@ -15,7 +15,7 @@ create table if not exists turf.bookings (
 );
 alter table turf.bookings add column if not exists net text not null default 'turf', add column if not exists overs int not null default 0,
   add column if not exists begins int not null default 0, add column if not exists mins int not null default 0;
--- Bookings from before the nets had their own times are hours of the whole turf
+-- Bookings from before the nets had their own times are hours of all the nets
 update turf.bookings set begins = start * 60, mins = hours * 60 where mins = 0;
 -- The key of this table is what makes a double booking impossible: five minutes of a net can be in here only once.
 -- The hours from before move over the first time. The old table, turf.slots, stays as it was and is not used any more
@@ -49,9 +49,7 @@ create or replace function turf.minute_now() returns int language sql volatile a
   select floor(extract(epoch from (to_timestamp(turf.now_ms() / 1000.0) at time zone 'Asia/Kolkata')::time) / 300)::int * 5 $$;
 create or replace function turf.moment(day date, minute int) returns bigint language sql immutable as $$
   select (extract(epoch from (day::timestamp at time zone 'Asia/Kolkata')) * 1000)::bigint + minute * 60000 $$;
-create or replace function turf.price(day date, hour int) returns int language sql immutable as $$
-  select (rate->>'price')::int from jsonb_array_elements(turf.rules()->'rates'->(case when extract(isodow from day) > 5 then 'weekend' else 'weekday' end)) rate
-  where (rate->>'from')::int <= hour order by (rate->>'from')::int desc limit 1 $$;
+drop function if exists turf.price(date, int);
 create or replace function turf.time_of(minute int) returns text language sql immutable as $$
   select coalesce(nullif(minute / 60 % 12, 0), 12) || case when minute % 60 > 0 then ':' || lpad((minute % 60)::text, 2, '0') else '' end || case when minute / 60 % 24 < 12 then ' AM' else ' PM' end $$;
 /* The nets: which ones a booking takes, how long some overs take, and what they cost */
@@ -97,12 +95,9 @@ declare
   rules jsonb := turf.rules();
   today date := turf.today();
   the_day date := turf.day(body->'date');
-  most int := case when by_owner then (rules->>'closes')::int - (rules->>'opens')::int else (rules->>'maxHours')::int end;
-  what text := coalesce(body->>'net', 'turf');
+  what text := body->>'net';
   net_rules jsonb := turf.rules()->'nets';
-  how text := body->>'format';
-  hour_list int[];
-  over_count int := 0;
+  over_count int;
   first int;
   long int;
   total int;
@@ -115,37 +110,22 @@ begin
   if the_day is null then perform turf.refuse(400, 'Pick a day from the list.', case when by_owner then 'date' else '' end); end if;
   if by_owner and (the_day < today - 366 or the_day > today + 366) then perform turf.refuse(400, 'Pick a day within a year of today.', 'date'); end if;
   if not by_owner and (the_day < today or the_day >= today + (rules->>'daysAhead')::int) then perform turf.refuse(400, 'Pick a day from the list.'); end if;
-  if not exists (select from turf.nets_of(what)) then perform turf.refuse(400, 'Pick a net from the list.'); end if;
-  if what = 'turf' then
-    if jsonb_typeof(body->'hours') is distinct from 'array' or jsonb_array_length(body->'hours') not between 1 and most then
-      perform turf.refuse(400, 'Pick between 1 and ' || most || ' hours.', case when by_owner then 'time' else '' end);
-    end if;
-    if exists (select from jsonb_array_elements(body->'hours') h where jsonb_typeof(h) <> 'number' or h #>> '{}' !~ '^\d{1,2}$') then perform turf.refuse(400, 'Pick hours that follow each other.'); end if;
-    select array_agg(h::int order by at) into hour_list from jsonb_array_elements_text(body->'hours') with ordinality x(h, at);
-    if hour_list[1] < (rules->>'opens')::int or hour_list[array_length(hour_list, 1)] >= (rules->>'closes')::int
-      or exists (select from unnest(hour_list) with ordinality x(h, at) where h <> hour_list[1] + at - 1) then perform turf.refuse(400, 'Pick hours that follow each other.'); end if;
-    first := hour_list[1] * 60;
-    long := array_length(hour_list, 1) * 60;
-    select sum(turf.price(the_day, h)) into total from unnest(hour_list) h;
-  else
-    if jsonb_typeof(body->'overs') is distinct from 'number' or body->>'overs' !~ '^\d{1,3}$' or (body->>'overs')::int not between (net_rules->>'least')::int and (net_rules->>'most')::int
-      or (body->>'overs')::int % (net_rules->>'step')::int > 0 then
-      perform turf.refuse(400, 'Pick ' || (net_rules->>'least') || ' to ' || (net_rules->>'most') || ' overs, in steps of ' || (net_rules->>'step') || '.', 'overs'); end if;
-    over_count := (body->>'overs')::int;
-    long := turf.net_minutes(over_count);
-    if jsonb_typeof(body->'begins') is distinct from 'number' or body->>'begins' !~ '^\d{1,4}$' or (body->>'begins')::int % 5 > 0
-      or (body->>'begins')::int < (rules->>'opens')::int * 60 or (body->>'begins')::int + long > (rules->>'closes')::int * 60 then perform turf.refuse(400, 'Pick a start time from the list.', 'time'); end if;
-    first := (body->>'begins')::int;
-    total := turf.net_price(over_count);
-    how := 'Net practice';
-  end if;
+  if what = 'turf' or not exists (select from turf.nets_of(what)) then perform turf.refuse(400, 'Pick a net first. If you do not see the nets, reload the page.'); end if;
+  if jsonb_typeof(body->'overs') is distinct from 'number' or body->>'overs' !~ '^\d{1,3}$' or (body->>'overs')::int not between (net_rules->>'least')::int and (net_rules->>'most')::int
+    or (body->>'overs')::int % (net_rules->>'step')::int > 0 then
+    perform turf.refuse(400, 'Pick ' || (net_rules->>'least') || ' to ' || (net_rules->>'most') || ' overs, in steps of ' || (net_rules->>'step') || '.', 'overs'); end if;
+  over_count := (body->>'overs')::int;
+  long := turf.net_minutes(over_count);
+  if jsonb_typeof(body->'begins') is distinct from 'number' or body->>'begins' !~ '^\d{1,4}$' or (body->>'begins')::int % 5 > 0
+    or (body->>'begins')::int < (rules->>'opens')::int * 60 or (body->>'begins')::int + long > (rules->>'closes')::int * 60 then perform turf.refuse(400, 'Pick a start time from the list.', 'time'); end if;
+  first := (body->>'begins')::int;
+  total := turf.net_price(over_count);
   if not by_owner and turf.moment(the_day, first) <= turf.now_ms() then perform turf.refuse(409, turf.time_of(first) || ' has already started. Pick a later time.'); end if;
   if length(who) < 2 then perform turf.refuse(400, 'Enter your name.', 'name'); end if;
   if by_owner and given = '' then number := ''; end if;
   if number is null then perform turf.refuse(400, 'Enter a 10-digit Indian mobile number.', 'phone'); end if;
   if coalesce(body->>'players', '') !~ '^\d{1,4}$' or (body->>'players')::int not between 1 and (rules->>'maxPlayers')::int then
     perform turf.refuse(400, 'Enter between 1 and ' || (rules->>'maxPlayers') || ' players.', 'players'); end if;
-  if not coalesce(rules->'formats' ? how, false) then perform turf.refuse(400, 'Pick what you are playing.', 'format'); end if;
   if by_owner and jsonb_typeof(body->'amount') is not null and jsonb_typeof(body->'amount') <> 'null' then
     if jsonb_typeof(body->'amount') <> 'number' or body->>'amount' !~ '^\d{1,6}$' or (body->>'amount')::int > 500000 then
       perform turf.refuse(400, 'Enter an amount in whole rupees, up to ₹5,00,000.', 'amount'); end if;
@@ -164,7 +144,7 @@ begin
     exit when not exists (select from turf.bookings b where b.ref = new_ref);
   end loop;
   insert into turf.bookings (ref, date, start, hours, net, overs, begins, mins, name, phone, team, format, players, amount, paid, created, source)
-    values (new_ref, the_day, first / 60, ceil(long / 60.0)::int, what, over_count, first, long, who, number, turf.words(body->'team', 60), how, (body->>'players')::int, total,
+    values (new_ref, the_day, first / 60, ceil(long / 60.0)::int, what, over_count, first, long, who, number, turf.words(body->'team', 60), 'Net practice', (body->>'players')::int, total,
       case when by_owner and body->'paid' = 'true'::jsonb then 1 else 0 end, turf.iso(turf.now_ms()), case when by_owner then 'owner' else 'online' end)
     returning * into made;
   insert into turf.pieces (date, net, at, ref) select the_day, n, at, new_ref from turf.nets_of(what) n, generate_series(first, first + long - 5, 5) at;
@@ -217,9 +197,7 @@ declare
   result jsonb;
 begin
   if path = '/availability' then
-    -- `taken` is for pages from before the nets had their own times
-    return (select jsonb_build_object('now', turf.now_ms(), 'busy', jsonb_object_agg(d::date, turf.busy(d::date, false)),
-        'taken', jsonb_object_agg(d::date, (select coalesce(jsonb_agg(hour order by hour), '[]') from (select distinct p.at / 60 as hour from turf.pieces p where p.date = d::date) h)))
+    return (select jsonb_build_object('now', turf.now_ms(), 'busy', jsonb_object_agg(d::date, turf.busy(d::date, false)))
       from generate_series(turf.today()::timestamp, turf.today()::timestamp + make_interval(days => (turf.rules()->>'daysAhead')::int - 1), interval '1 day') d);
   elsif path = '/bookings' then
     return turf.for_player(turf.book(body, false));

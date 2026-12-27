@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { Brand } from './Mark'
 
-const links = [['turf', 'The turf'], ['lounge', 'PS lounge'], ['nets', 'The nets'], ['play', 'Plan a game'], ['know', 'Prices'], ['visit', 'Find us']]
+const links = [['turf', 'The turf'], ['lounge', 'PS lounge'], ['nets', 'The nets'], ['play', 'Plan your overs'], ['know', 'Prices'], ['visit', 'Find us']]
 
 export function Nav() {
   const [solid, setSolid] = useState(false)

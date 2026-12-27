@@ -1,47 +1,23 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
-import { allHours, clock, closesAt, formats, isWeekend, kindNames, lengthOf, longDate, mobile, momentOf, netMinutes, netPrice, opensAt, priceOf, rupees, timeOf, totalOf, venue, type Format, type Kind, type Range } from '../../shared/venue'
-import { contact, showcase } from '../content/site'
+import { clock, closesAt, kindNames, lengthOf, longDate, mobile, momentOf, netMinutes, netPrice, opensAt, rupees, timeOf, venue, type Range } from '../../shared/venue'
+import { contact, netWords, showcase } from '../content/site'
 import { ApiError, call, messageOf, type Booking as Booked } from '../lib/api'
 import { dayName, span, type BookingState } from '../lib/useBooking'
 import { Field } from './Field'
 import { ManageBooking } from './ManageBooking'
 import { Ticket } from './Ticket'
 
-const kinds: Kind[] = ['turf', ...venue.nets.ids]
-const { least, most, step } = venue.nets
+const { ids, least, most, step } = venue.nets
 const parts = [['Morning', 6, 12], ['Afternoon', 12, 17], ['Evening', 17, 21], ['Night', 21, 24]] as const
 
 export function Booking({ booking }: { booking: BookingState }) {
-  const { ready, failed, refresh, dates, date, hours, stateOf, left, pickDate, toggleHour, format, setFormat, kind, overs, choose, starts, start, pickStart } = booking
-  const onNet = kind !== 'turf'
+  const { ready, failed, refresh, dates, date, left, pickDate, net, overs, choose, starts, start, pickStart } = booking
   const [done, setDone] = useState<Booked | null>(null)
   const [busy, setBusy] = useState(false)
   const [errors, setErrors] = useState<Record<string, string>>({})
   const result = useRef<HTMLDivElement>(null)
   const form = useRef<HTMLFormElement>(null)
   const [over, setOver] = useState<number | null>(null)
-  const drag = useRef<{ from: number; moved: boolean } | null>(null)
-
-  // With a mouse, a stretch of hours can be pulled out in one go
-  useEffect(() => {
-    const drop = () => setTimeout(() => { drag.current = null })
-    addEventListener('pointerup', drop)
-    return () => removeEventListener('pointerup', drop)
-  }, [])
-  const stretch = (hour: number) => {
-    setOver(hour)
-    const held = drag.current
-    if (!held || (hour === held.from && !held.moved)) return
-    held.moved = true
-    const way = Math.sign(hour - held.from)
-    const run: number[] = []
-    for (let at = held.from; run.length < venue.maxHours && stateOf(date, at) === 'open'; at += way) {
-      run.push(at)
-      if (at === hour || way === 0) break
-    }
-    booking.pick(date, run.sort((a, b) => a - b))
-    setErrors({})
-  }
 
   useEffect(() => {
     if (!done) return
@@ -50,22 +26,16 @@ export function Booking({ booking }: { booking: BookingState }) {
     result.current?.scrollIntoView({ block: 'center' })
   }, [done])
 
-  const shown = over ?? (onNet ? (start === null ? 18 : start / 60) : hours[0] ?? 18)
-  const prices = allHours.map((hour) => priceOf(date, hour))
-  const top = Math.max(...prices)
-
-  // What is on the slip: a net for some overs, or the turf for some hours
-  const mins = onNet ? netMinutes(overs) : hours.length * 60
-  const begins = onNet ? start : hours.length ? hours[0] * 60 : null
-  const price = onNet ? netPrice(overs) : totalOf(date, hours)
-  const size = onNet ? `${overs} overs, ${lengthOf(mins)}` : `${hours.length} ${hours.length === 1 ? 'hour' : 'hours'}`
+  const shown = over ?? (start === null ? 18 : start / 60)
+  const mins = netMinutes(overs)
+  const price = netPrice(overs)
 
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
     const values = Object.fromEntries(new FormData(event.currentTarget)) as Record<string, string>
     const players = Number(values.players)
     const wrong: Record<string, string> = {}
-    if (begins === null) wrong.all = onNet ? 'Pick a start time first.' : 'Pick at least one hour first.'
+    if (start === null) wrong.all = 'Pick a start time first.'
     if (values.name.trim().length < 2) wrong.name = 'Enter your name.'
     if (!mobile(values.phone)) wrong.phone = 'Enter a 10-digit mobile number.'
     if (!Number.isInteger(players) || players < 1 || players > venue.maxPlayers) wrong.players = `Enter 1 to ${venue.maxPlayers}.`
@@ -76,7 +46,7 @@ export function Booking({ booking }: { booking: BookingState }) {
 
     setBusy(true)
     try {
-      setDone(await call<Booked>('/bookings', onNet ? { ...values, players, date, net: kind, overs, begins } : { ...values, players, date, hours, format }))
+      setDone(await call<Booked>('/bookings', { ...values, players, date, net, overs, begins: start }))
     } catch (error) {
       const field = error instanceof ApiError ? error.field : undefined
       setErrors({ [field && ['name', 'phone', 'players'].includes(field) ? field : 'all']: messageOf(error) })
@@ -91,55 +61,53 @@ export function Booking({ booking }: { booking: BookingState }) {
       <div className="wrap">
         <div className="head">
           <h2 id="book-title">Book your slot</h2>
-          <p>{onNet ? 'Say how many overs you want. The net is yours for as long as they take, and the next player starts right after you.' : `From first light to midnight. Pick an hour, then carry on into the next ones to play longer, up to ${venue.maxHours} in a row.`}</p>
+          <p>Say how many overs you want. The net is yours for as long as they take, and the next player starts right after you.</p>
         </div>
 
         {showcase ? (
           <div className="soon pane">
             <h3>Online booking opens soon</h3>
-            <p>{contact.phone ? 'Until then, call or message us and we will keep your hour.' : 'We are getting it ready. The prices are already here, and you can work out your share below.'}</p>
+            <p>{contact.phone ? 'Until then, call or message us and we will keep your time.' : 'We are getting it ready. The prices are already here, and you can work out your share below.'}</p>
             {contact.phone && <a className="button" href={`https://wa.me/91${contact.phone}`} target="_blank" rel="noopener">Message on WhatsApp</a>}
             <a className={`button ${contact.phone ? 'quiet' : ''}`} href="#play">Work out the price</a>
           </div>
         ) : done ? (
           <div ref={result} tabIndex={-1} className="done">
             <Ticket booking={done} />
-            <button type="button" className="button quiet" onClick={() => { setDone(null); booking.pick(date, []); choose(kind); pickStart(null) }}>Book another slot</button>
+            <button type="button" className="button quiet" onClick={() => { setDone(null); pickStart(null) }}>Book another slot</button>
           </div>
         ) : (
           <div className="book-grid">
             <div className="book-pick pane">
-              <div className="kinds" role="group" aria-label="What to book">
-                {kinds.map((one) => (
-                  <button key={one} type="button" aria-pressed={one === kind} onClick={() => { choose(one); setOver(null); setErrors({}) }}>
+              <div className="kinds" role="group" aria-label="Net">
+                {ids.map((one) => (
+                  <button key={one} type="button" aria-pressed={one === net} onClick={() => { choose(one); setOver(null); setErrors({}) }}>
                     <b>{kindNames[one]}</b>
-                    <span>{one === 'turf' ? 'By the hour, for a match' : `${least} overs ${rupees(netPrice(least))}`}</span>
+                    <span>{netWords[one].short}</span>
                   </button>
                 ))}
               </div>
-              {onNet && (
-                <div className="overs">
-                  <h3 id="overs-title">How many overs?</h3>
-                  <div className="chips" role="group" aria-labelledby="overs-title">
-                    {[10, 20, 30].map((count) => <button key={count} type="button" aria-pressed={count === overs} onClick={() => choose(kind, count)}>{count}</button>)}
-                  </div>
-                  <div className="steps" role="group" aria-label="Another number of overs">
-                    <button type="button" aria-label={`${step} overs less`} disabled={overs <= least} onClick={() => choose(kind, overs - step)}>−</button>
-                    <span>{overs} overs</span>
-                    <button type="button" aria-label={`${step} overs more`} disabled={overs >= most} onClick={() => choose(kind, overs + step)}>+</button>
-                  </div>
-                  <p aria-live="polite"><b>{rupees(price)}</b> for {lengthOf(mins)}</p>
+              <div className="overs">
+                <h3 id="overs-title">How many overs?</h3>
+                <div className="chips" role="group" aria-labelledby="overs-title">
+                  {[10, 20, 30].map((count) => <button key={count} type="button" aria-pressed={count === overs} onClick={() => choose(net, count)}>{count}</button>)}
                 </div>
-              )}
+                <div className="steps" role="group" aria-label="Another number of overs">
+                  <button type="button" aria-label={`${step} overs less`} disabled={overs <= least} onClick={() => choose(net, overs - step)}>−</button>
+                  <span>{overs} overs</span>
+                  <button type="button" aria-label={`${step} overs more`} disabled={overs >= most} onClick={() => choose(net, overs + step)}>+</button>
+                </div>
+                <p aria-live="polite"><b>{rupees(price)}</b> for {lengthOf(mins)}</p>
+              </div>
               <div className="days" role="group" aria-label="Day">
                 {dates.map((day) => {
                   const free = left(day)
-                  const over = onNet ? day === dates[0] && booking.now >= momentOf(day, closesAt - mins) : stateOf(day, allHours[allHours.length - 1]) === 'past'
+                  const over = day === dates[0] && booking.now >= momentOf(day, closesAt - mins)
                   return (
-                    <button key={day} type="button" aria-pressed={day === date} onClick={() => pickDate(day)} aria-label={`${longDate(day)}, ${ready ? `${free} ${onNet ? 'start times' : 'hours'} free` : ''}`}>
+                    <button key={day} type="button" aria-pressed={day === date} onClick={() => pickDate(day)} aria-label={`${longDate(day)}, ${ready ? `${free} start times free` : ''}`}>
                       <span>{dayName(day, dates).slice(0, dates.indexOf(day) < 2 ? 8 : 3)}</span>
                       <b>{Number(day.slice(8))}</b>
-                      <small>{!ready ? '…' : free ? `${free} ${onNet ? 'times' : 'free'}` : over ? 'Over' : 'Full'}</small>
+                      <small>{!ready ? '…' : free ? `${free} times` : over ? 'Over' : 'Full'}</small>
                     </button>
                   )
                 })}
@@ -150,9 +118,9 @@ export function Booking({ booking }: { booking: BookingState }) {
                   <p>The free times could not load. Check your connection and try again.</p>
                   <button type="button" className="button small" onClick={() => void refresh()}>Try again</button>
                 </div>
-              ) : onNet ? (
+              ) : (
                 <>
-                  <div className="slots" data-net aria-busy={!ready} onPointerLeave={() => setOver(null)}>
+                  <div className="slots" aria-busy={!ready} onPointerLeave={() => setOver(null)}>
                     <Sky hour={shown} />
                     {parts.map(([name, from, to]) => {
                       const some = starts.filter((at) => at >= from * 60 && at < to * 60)
@@ -161,7 +129,7 @@ export function Booking({ booking }: { booking: BookingState }) {
                           <h3>{name}</h3>
                           <div>
                             {some.map((at) => (
-                              <button key={at} type="button" className="slot" data-state="open" aria-pressed={at === start} aria-label={`${timeOf(at)} to ${timeOf(at + mins)}`} style={{ '--tall': 1 } as React.CSSProperties}
+                              <button key={at} type="button" className="slot" aria-pressed={at === start} aria-label={`${timeOf(at)} to ${timeOf(at + mins)}`}
                                 onPointerEnter={(event) => event.pointerType === 'mouse' && setOver(at / 60)} onFocus={() => setOver(at / 60)} onBlur={() => setOver(null)} onClick={() => { pickStart(at === start ? null : at); setErrors({}) }}>
                                 <b>{timeOf(at)}</b>
                                 <span>to {timeOf(at + mins)}</span>
@@ -173,40 +141,15 @@ export function Booking({ booking }: { booking: BookingState }) {
                       )
                     })}
                   </div>
-                  <Tape taken={booking.busyOn(kind)} mine={start === null ? null : [start, start + mins]} />
+                  <Tape taken={booking.taken} mine={start === null ? null : [start, start + mins]} />
                 </>
-              ) : (
-                <div className="slots" aria-busy={!ready} onPointerLeave={() => setOver(null)}>
-                  <Sky hour={shown} />
-                  {parts.map(([name, from, to]) => (
-                    <div key={name} className="slot-part" role="group" aria-label={name}>
-                      <h3>{name}</h3>
-                      <div>
-                        {allHours.filter((hour) => hour >= from && hour < to).map((hour) => {
-                          const state = ready ? stateOf(date, hour) : 'past'
-                          const on = hours.includes(hour)
-                          return (
-                            <button key={hour} type="button" className="slot" data-state={state} aria-pressed={on} disabled={state !== 'open'} style={{ '--tall': priceOf(date, hour) / top } as React.CSSProperties}
-                              onPointerDown={(event) => { if (event.pointerType === 'mouse') drag.current = { from: hour, moved: false } }}
-                              onPointerEnter={(event) => event.pointerType === 'mouse' && stretch(hour)}
-                              onFocus={() => setOver(hour)} onBlur={() => setOver(null)}
-                              onClick={() => { if (drag.current?.moved) return; toggleHour(hour); setErrors({}) }}>
-                              <b>{clock(hour)}</b>
-                              <span>{!ready ? '…' : state === 'taken' ? 'Booked' : state === 'past' ? 'Over' : on ? 'Yours' : rupees(priceOf(date, hour))}</span>
-                            </button>
-                          )
-                        })}
-                      </div>
-                    </div>
-                  ))}
-                </div>
               )}
-              {ready && !onNet && allHours.every((hour) => stateOf(date, hour) === 'past') && <p className="day-over">This day is over. Pick another one above.</p>}
-              <p className="fine">{onNet ? `${kindNames[kind]}, the same price every day. The time includes ${venue.nets.change} minutes to change over.` : `${isWeekend(date) ? 'Weekend' : 'Weekday'} prices, per hour for the whole turf and all its nets.`}</p>
+              {ready && !starts.length && <p className="day-over">{date === dates[0] && booking.now >= momentOf(date, closesAt - mins) ? 'This day is over. Pick another one above.' : `No room for ${overs} overs on this day. Try fewer overs, another net or another day.`}</p>}
+              <p className="fine">The same price every day. The time includes {venue.nets.change} minutes to change over.</p>
             </div>
-            {begins !== null && (
+            {start !== null && (
               <div className="picked">
-                <p><b>{span(begins, mins)}</b><span>{dayName(date, dates)}, {rupees(price)}</span></p>
+                <p><b>{span(start, mins)}</b><span>{dayName(date, dates)}, {rupees(price)}</span></p>
                 <button type="button" className="button" onClick={() => form.current?.scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' })}>Continue</button>
               </div>
             )}
@@ -214,27 +157,21 @@ export function Booking({ booking }: { booking: BookingState }) {
             <form ref={form} className="slip pane" onSubmit={submit} onChange={() => Object.keys(errors).length && setErrors({})} noValidate>
               <div className="slip-top">
                 <p>{longDate(date)}</p>
-                {onNet && <p>{kindNames[kind]}</p>}
-                <strong>{begins !== null ? span(begins, mins) : onNet ? 'No time picked yet' : 'No hour picked yet'}</strong>
-                <div><span>{onNet || begins !== null ? size : 'Pick one from the list'}</span><b>{onNet || begins !== null ? rupees(price) : '—'}</b></div>
+                <p>{kindNames[net]}</p>
+                <strong>{start !== null ? span(start, mins) : 'No time picked yet'}</strong>
+                <div><span>{overs} overs, {lengthOf(mins)}</span><b>{rupees(price)}</b></div>
               </div>
               <div className="slip-form">
                 <div className="pair even">
                 <Field label="Your name" name="name" autoComplete="name" maxLength={60} error={errors.name} />
                 <Field label="Mobile number" name="phone" type="tel" inputMode="tel" autoComplete="tel" maxLength={20} error={errors.phone} hint="You need it to find or cancel your booking." />
                 </div>
-                <div className={onNet ? 'pair' : 'pair three'}>
+                <div className="pair">
                 <Field label="Team name" name="team" optional maxLength={60} />
-                  {!onNet && <div className="field">
-                    <label htmlFor="format">Playing</label>
-                    <select id="format" value={format} onChange={(event) => setFormat(event.target.value as Format)}>
-                      {formats.filter((name) => name !== 'Net practice').map((name) => <option key={name}>{name}</option>)}
-                    </select>
-                  </div>}
-                  <Field key={onNet ? 'net' : 'turf'} label="Players" name="players" type="number" inputMode="numeric" min={1} max={venue.maxPlayers} defaultValue={onNet ? 1 : 12} error={errors.players} />
+                  <Field label="Players" name="players" type="number" inputMode="numeric" min={1} max={venue.maxPlayers} defaultValue={1} error={errors.players} />
                 </div>
                 {errors.all && <p className="problem" role="alert">{errors.all}</p>}
-                <button className="button wide" disabled={busy}>{busy ? 'Booking…' : begins !== null ? `Book for ${rupees(price)}` : 'Book'}</button>
+                <button className="button wide" disabled={busy}>{busy ? 'Booking…' : start !== null ? `Book for ${rupees(price)}` : 'Book'}</button>
                 <p className="fine">Pay at the turf. Free cancelling until {venue.cancelHours} hours before you start.</p>
               </div>
             </form>

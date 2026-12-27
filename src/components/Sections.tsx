@@ -1,103 +1,84 @@
-import { useMemo, useRef, useState } from 'react'
-import { allHours, clock, isWeekend, lengthOf, netMinutes, netPrice, rupees, venue, type Format } from '../../shared/venue'
+import { useRef, useState } from 'react'
+import { clock, kindNames, lengthOf, netMinutes, netPrice, overChoices, rupees, venue, type Net } from '../../shared/venue'
 import net from '../assets/net.webp'
-import { contact, online, plays, showcase } from '../content/site'
+import { contact, netWords, online, showcase } from '../content/site'
 import { goTo, type BookingState } from '../lib/useBooking'
 import { calm, useStage } from '../lib/useStage'
 import type { Coin } from '../scene/coin'
 import { Brand } from './Mark'
 
-const rate = (weekend: boolean, hour: number) => (weekend ? venue.rates.weekend : venue.rates.weekday).findLast(({ from }) => hour >= from)!.price
-const ON_FIELD = 14
-/** Everyone who is not on the field waits along the net. */
-const bench = (i: number): [number, number] => [28 + (i % 13) * 23.5, i < 13 ? 214 : 226]
+const { ids, least, most, step } = venue.nets
+/** Where the middle of each net is, on the plan of 340 by 200. */
+const lanes: Record<Net, number> = { arm: 36, machine: 100, bowl: 164 }
 
-/** Say how many you are, and see the game, the time it takes and what it costs each. */
+/** Say how many you are and how many overs you want, and see the net, the time it takes and what it costs each. */
 export function Planner({ booking }: { booking: BookingState }) {
-  const [people, setPeople] = useState(12)
-  const [chosen, setChosen] = useState<Format | null>(null)
-  const [longer, setLonger] = useState<number | null>(null)
-  const [weekend, setWeekend] = useState(false)
-  const [evening, setEvening] = useState(true)
-  const fits: Format = people <= 6 ? 'Net practice' : people <= 16 ? 'Friendly match' : people <= 26 ? 'Tournament' : 'Office or party game'
-  const play = plays.find(({ format }) => format === (chosen ?? fits))!
-  const hours = longer ?? play.hours
-  // A few people do not need the whole turf: a net, by overs
-  const onNet = play.format === 'Net practice'
-  const overs = longer ?? 20
-  const { least, most, step } = venue.nets
-  const total = onNet ? netPrice(overs) : rate(weekend, evening ? 19 : 9) * hours
+  const [people, setPeople] = useState(4)
+  const [net, setNet] = useState<Net>(ids[0])
+  const [overs, setOvers] = useState(20)
+  const total = netPrice(overs)
   const each = Math.ceil(total / people)
+  const byHand = net === 'bowl'
 
-  // Two batters and a bowler first, then the field, then the bench
-  const dots = useMemo(() => {
-    const spots = [...play.dots, [176, 24, 'field'], [176, 176, 'field'], [310, 70, 'field'], [310, 130, 'field']] as typeof play.dots
-    const seen = new Set<string>()
-    const real = spots.filter(([x, y]) => !seen.has(`${x},${y}`) && seen.add(`${x},${y}`))
-    return Array.from({ length: 40 }, (_, i) => {
-      if (i >= people) return { x: 170, y: 250, kind: 'none' }
-      if (i < Math.min(real.length, ON_FIELD)) return { x: real[i][0], y: real[i][1], kind: real[i][2] }
-      const [x, y] = bench(i - Math.min(real.length, ON_FIELD))
-      return { x, y, kind: 'wait' }
-    })
-  }, [people, play])
+  // One bats, one bowls when there is no machine, and the others wait behind the bowler
+  const dots = Array.from({ length: venue.maxPlayers }, (_, i) => {
+    const y = lanes[net]
+    if (i >= people) return { x: 50, y, kind: 'none' }
+    if (i === 0) return { x: 256, y: y + 9, kind: 'bat' }
+    if (i === 1 && byHand) return { x: 74, y: y - 7, kind: 'bowl' }
+    const place = i - (byHand ? 2 : 1)
+    return { x: 50 - Math.floor(place / 3) * 11, y: y + [0, -13, 13][place % 3], kind: 'wait' }
+  })
 
-  const book = () => {
-    if (onNet) booking.choose(booking.kind === 'turf' ? venue.nets.ids[0] : booking.kind, overs)
-    else { booking.choose('turf'); booking.setFormat(play.format) }
-    goTo('book')
-  }
   return (
     <section id="play" className="play" aria-labelledby="play-title">
       <div className="wrap">
         <div className="planner">
           <div className="planner-ask">
-            <h2 id="play-title">How many of you are playing?</h2>
+            <h2 id="play-title">How many of you are coming?</h2>
             <div className="count">
               <output htmlFor="people">{people}</output>
-              <input id="people" type="range" min={2} max={venue.maxPlayers} value={people} aria-labelledby="play-title" style={{ '--at': (people - 2) / (venue.maxPlayers - 2) } as React.CSSProperties} onChange={(event) => { setPeople(Number(event.target.value)); setChosen(null); setLonger(null) }} />
+              <input id="people" type="range" min={1} max={venue.maxPlayers} value={people} aria-labelledby="play-title" style={{ '--at': (people - 1) / (venue.maxPlayers - 1) } as React.CSSProperties} onChange={(event) => setPeople(Number(event.target.value))} />
             </div>
-            <div className="chips" role="group" aria-label="Kind of game">
-              {plays.map(({ format, label }) => <button key={format} type="button" aria-pressed={format === play.format} onClick={() => { setChosen(format); setLonger(null) }}>{label}</button>)}
+            <div className="chips" role="group" aria-label="Net">
+              {ids.map((one) => <button key={one} type="button" aria-pressed={one === net} onClick={() => setNet(one)}>{kindNames[one]}</button>)}
             </div>
-            <p className="planner-text" aria-live="polite">{play.text}</p>
+            <p className="planner-text" aria-live="polite">{netWords[net].text}</p>
           </div>
           <div className="planner-show">
           <figure className="plan">
-            <svg viewBox="0 0 340 236" role="img" aria-label={`Where ${people} people stand: ${play.label}`}>
+            <svg viewBox="0 0 340 200" role="img" aria-label={`Three nets side by side, with ${people === 1 ? 'one person' : `${people} people`} on this one: ${kindNames[net]}`}>
               <defs>
                 <radialGradient id="plan-light" cx="50%" cy="50%" r="62%"><stop offset="0" stopColor="#246a42" /><stop offset="1" stopColor="#0b1c14" /></radialGradient>
                 <pattern id="plan-mown" width="42" height="200" patternUnits="userSpaceOnUse"><path d="M0 0h21v200H0Z" fill="#fff" fillOpacity=".035" /></pattern>
               </defs>
               <rect x="4" y="4" width="332" height="192" rx="10" fill="url(#plan-light)" />
               <rect x="4" y="4" width="332" height="192" rx="10" fill="url(#plan-mown)" stroke="#fff" strokeOpacity=".28" strokeWidth=".8" strokeDasharray="1.5 1.5" />
-              <rect x="14" y="14" width="312" height="172" rx="46" fill="none" stroke="#fff" strokeOpacity=".5" strokeWidth=".8" />
-              <rect x="66" y="86" width="208" height="28" fill="#d6a468" fillOpacity=".5" />
-              <path d="M82 86v28M94 86v28M258 86v28M246 86v28" stroke="#fff" strokeOpacity=".75" strokeWidth=".7" />
-              <path d="M80 96v8M260 96v8" stroke="#ffd9a0" strokeWidth="1.8" />
-              {dots.map(({ x, y, kind }, i) => <circle key={i} r="4.4" data-kind={kind} style={{ transform: `translate(${x}px, ${y}px)`, transitionDelay: `${(i % 14) * 18}ms` }} />)}
+              <rect className="plan-lane" x="8" y="-28" width="324" height="56" rx="7" fill="#fff" fillOpacity=".1" stroke="#fff" strokeOpacity=".55" strokeWidth=".8" style={{ transform: `translateY(${lanes[net]}px)` }} />
+              {ids.map((one) => (
+                <g key={one} transform={`translate(0 ${lanes[one] - 100})`}>
+                  <rect x="66" y="86" width="208" height="28" fill="#d6a468" fillOpacity={one === net ? 0.5 : 0.22} />
+                  <path d="M82 86v28M94 86v28M258 86v28M246 86v28" stroke="#fff" strokeOpacity={one === net ? 0.75 : 0.3} strokeWidth=".7" />
+                  <path d="M80 96v8M260 96v8" stroke="#ffd9a0" strokeOpacity={one === net ? 1 : 0.4} strokeWidth="1.8" />
+                </g>
+              ))}
+              <path d="M4 68h332M4 132h332" stroke="#fff" strokeOpacity=".5" strokeWidth="1" strokeDasharray="2 2" />
+              <rect className="plan-machine" x="68" y="-6" width="12" height="12" rx="2.5" data-off={byHand || undefined} style={{ transform: `translateY(${lanes[net]}px)` }} />
+              {dots.map(({ x, y, kind }, i) => <circle key={i} r="4.4" data-kind={kind} style={{ transform: `translate(${x}px, ${y}px)`, transitionDelay: `${i * 18}ms` }} />)}
             </svg>
-            <figcaption><span data-kind="bat">Batting</span><span data-kind="bowl">Bowling</span><span data-kind="field">Fielding</span><span data-kind="wait">Waiting, or on the PS</span></figcaption>
+            <figcaption><span data-kind="bat">Batting</span><span data-kind="bowl">{byHand ? 'Bowling' : 'Machine'}</span><span data-kind="wait">Waiting, or on the PS</span></figcaption>
           </figure>
           <div className="bill">
-            <p className="bill-each" aria-live="polite"><b key={each}>{rupees(each)}</b> each</p>
-            <p className="bill-sum">{onNet ? `${rupees(total)} for one net, about ${lengthOf(netMinutes(overs))}` : `${rupees(total)} for the whole turf, ${hours} ${hours === 1 ? 'hour' : 'hours'}`}</p>
+            <p className="bill-each" aria-live="polite"><b key={each}>{rupees(each)}</b> {people === 1 ? 'for you' : 'each'}</p>
+            <p className="bill-sum">{rupees(total)} for the net, {lengthOf(netMinutes(overs))}</p>
             <div className="bill-set">
-              {onNet ? <div className="steps" role="group" aria-label="Overs">
-                <button type="button" aria-label={`${step} overs less`} disabled={overs <= least} onClick={() => setLonger(overs - step)}>−</button>
+              <div className="steps" role="group" aria-label="Overs">
+                <button type="button" aria-label={`${step} overs less`} disabled={overs <= least} onClick={() => setOvers(overs - step)}>−</button>
                 <span>{overs} overs</span>
-                <button type="button" aria-label={`${step} overs more`} disabled={overs >= most} onClick={() => setLonger(overs + step)}>+</button>
-              </div> : <>
-              <div className="steps" role="group" aria-label="Hours">
-                <button type="button" aria-label="One hour less" disabled={hours <= 1} onClick={() => setLonger(hours - 1)}>−</button>
-                <span>{hours} {hours === 1 ? 'hour' : 'hours'}</span>
-                <button type="button" aria-label="One hour more" disabled={hours >= venue.maxHours} onClick={() => setLonger(hours + 1)}>+</button>
+                <button type="button" aria-label={`${step} overs more`} disabled={overs >= most} onClick={() => setOvers(overs + step)}>+</button>
               </div>
-              <div className="switch" role="group" aria-label="Day"><button type="button" aria-pressed={!weekend} onClick={() => setWeekend(false)}>Mon to Fri</button><button type="button" aria-pressed={weekend} onClick={() => setWeekend(true)}>Weekend</button></div>
-              <div className="switch" role="group" aria-label="Time"><button type="button" aria-pressed={!evening} onClick={() => setEvening(false)}>Day</button><button type="button" aria-pressed={evening} onClick={() => setEvening(true)}>Evening</button></div>
-              </>}
             </div>
-            <button type="button" className="button" onClick={book}>{onNet ? 'Find a net' : 'Find a slot'} for {people}</button>
+            <button type="button" className="button" onClick={() => { booking.choose(net, overs); goTo('book') }}>Find a time</button>
           </div>
           </div>
         </div>
@@ -106,41 +87,36 @@ export function Planner({ booking }: { booking: BookingState }) {
   )
 }
 
-export function GoodToKnow({ booking }: { booking: BookingState }) {
-  const [weekend, setWeekend] = useState(() => isWeekend(booking.date))
+export function GoodToKnow() {
   const [open, setOpen] = useState(0)
-  const [hour, setHour] = useState(19)
-  const top = Math.max(...[...venue.rates.weekday, ...venue.rates.weekend].map(({ price }) => price))
+  const [overs, setOvers] = useState(20)
   const answers = [
     ['How do I pay?', 'At the turf, before you play. You do not pay anything online when you book.'],
     ['How long do the nets take?', `Ten overs keep a net for ${lengthOf(netMinutes(10))} and twenty for ${lengthOf(netMinutes(20))}, with a few minutes to change over. The next player starts right after you, so nobody waits for the hour.`],
-    ['Can I cancel?', `Yes. Cancel online for free until ${venue.cancelHours} hours before your start, using your booking reference and mobile number. The slot opens up for another team straight away.`],
-    ['How far ahead can I book?', `Up to ${venue.daysAhead} days ahead: the whole turf for up to ${venue.maxHours} hours in a row, or a net for up to ${venue.nets.most} overs. For anything longer, make a second booking next to the first.`],
-    ['Does the price change with the number of players?', 'No. A match pays for the whole turf, so it is the same for six players or sixteen. A net pays for its overs.'],
-    ['When should we arrive?', 'Ten minutes early is enough to pad up and pick sides. Please finish on time, so the next team starts on time too.'],
+    ['Can I cancel?', `Yes. Cancel online for free until ${venue.cancelHours} hours before your start, using your booking reference and mobile number. The time opens up for someone else straight away.`],
+    ['How far ahead can I book?', `Up to ${venue.daysAhead} days ahead, and up to ${most} overs at a time. For more, make a second booking right after the first.`],
+    ['Does the price change with the number of players?', 'No. You pay for the overs, so it is the same whether you bat alone or share them.'],
+    ['When should we arrive?', 'Ten minutes early is enough to pad up. Please finish on time, so the next player starts on time too.'],
     ['What should we wear?', 'Turf shoes or any flat-soled sports shoes. Metal spikes tear the surface, so please leave those at home.'],
   ]
   return (
     <section id="know" className="know" aria-labelledby="know-title">
       <div className="wrap">
         <div className="rates">
-          <div className="rates-head">
-            <h2 id="know-title">One price for the whole turf</h2>
-            <div className="switch" role="group" aria-label="Day"><button type="button" aria-pressed={!weekend} onClick={() => setWeekend(false)}>Mon to Fri</button><button type="button" aria-pressed={weekend} onClick={() => setWeekend(true)}>Sat and Sun</button></div>
-          </div>
-          <p className="rates-now" aria-hidden="true"><b>{rupees(rate(weekend, hour))}</b> an hour at {clock(hour)}</p>
-          <p className="rates-nets">Only practising? A net is {rupees(netPrice(10))} for 10 overs and {rupees(netPrice(20))} for 20, at any time of the day.</p>
+          <div className="rates-head"><h2 id="know-title">Pay for the overs you play</h2></div>
+          <p className="rates-now" aria-hidden="true"><b>{rupees(netPrice(overs))}</b> for {overs} overs, {lengthOf(netMinutes(overs))}</p>
+          <p className="rates-nets">The same on all three nets, on every day and at any time.</p>
           <div className="bars" aria-hidden="true">
-            {allHours.map((at) => <span key={at} data-on={at === hour || undefined} data-dear={rate(weekend, at) > Math.min(...allHours.map((one) => rate(weekend, one))) || undefined} style={{ '--tall': rate(weekend, at) / top, transitionDelay: `${(at - 6) * 14}ms` } as React.CSSProperties} onPointerEnter={() => setHour(at)} onPointerDown={() => setHour(at)}><i /><small>{at % 3 === 0 ? clock(at) : ''}</small></span>)}
+            {overChoices.map((count, i) => <span key={count} data-on={count === overs || undefined} style={{ '--tall': netPrice(count) / netPrice(most), transitionDelay: `${i * 28}ms` } as React.CSSProperties} onPointerEnter={() => setOvers(count)} onPointerDown={() => setOvers(count)}><i /><small>{count}</small></span>)}
           </div>
           <table className="sr">
-            <caption>Price per hour, for the whole turf</caption>
-            <thead><tr><th scope="col">Starts</th><th scope="col">Mon to Fri</th><th scope="col">Sat and Sun</th></tr></thead>
-            <tbody>{venue.rates.weekday.map(({ from, price }, i) => <tr key={from}><th scope="row">{clock(from)} to {clock(venue.rates.weekday[i + 1]?.from ?? venue.closes)}</th><td>{rupees(price)}</td><td>{rupees(venue.rates.weekend[i].price)}</td></tr>)}</tbody>
+            <caption>Price of a net</caption>
+            <thead><tr><th scope="col">Overs</th><th scope="col">Time</th><th scope="col">Price</th></tr></thead>
+            <tbody>{overChoices.map((count) => <tr key={count}><th scope="row">{count} overs</th><td>{lengthOf(netMinutes(count))}</td><td>{rupees(netPrice(count))}</td></tr>)}</tbody>
           </table>
         </div>
         <div className="faq">
-          <h3>Asked before every first game</h3>
+          <h3>Asked before every first visit</h3>
           <ul>
             {answers.map(([question, answer], i) => (
               <li key={question} data-open={i === open || undefined}>
@@ -193,7 +169,7 @@ export function Visit() {
         <footer>
           <Brand />
           <nav aria-label="Footer">
-            <a href="#turf">The turf</a><a href="#lounge">PS lounge</a><a href="#nets">The nets</a><a href="#play">Plan a game</a><a href="#know">Prices</a>
+            <a href="#turf">The turf</a><a href="#lounge">PS lounge</a><a href="#nets">The nets</a><a href="#play">Plan your overs</a><a href="#know">Prices</a>
             {instagram && <a href={`https://www.instagram.com/${instagram}/`} target="_blank" rel="noopener">Instagram</a>}
             {!showcase && <a href={`${import.meta.env.BASE_URL}admin${online ? '/' : ''}`}>Owner sign in</a>}
           </nav>

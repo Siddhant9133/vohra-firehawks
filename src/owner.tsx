@@ -1,7 +1,7 @@
 import '@fontsource-variable/archivo/wght.css'
 import { StrictMode, useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 import { createRoot } from 'react-dom/client'
-import { longDate, rupees, todayAt, kindFree, opensAt } from '../shared/venue'
+import { kindFree, longDate, netMinutes, opensAt, rupees, todayAt, venue } from '../shared/venue'
 import night from './assets/night.webp'
 import { Field } from './components/Field'
 import { Brand } from './components/Mark'
@@ -152,11 +152,11 @@ function Owner() {
   const { today, minute, sums, unpaid } = overview
   const now = periodOf(today)
   const addNew = () => {
-    // Somebody is standing at the turf: start with the hour it is now, if that is free
+    // Somebody is standing at the turf: start now, on the first net that is free
     const on = tab === 'day' ? date : today
-    const hour = Math.floor(minute / 60) * 60
-    const free = on === today && hour >= opensAt && day?.date === today && kindFree(busyOf(day), 'turf', hour, hour + 60)
-    setSheet({ kind: 'new', date: on, net: 'turf', begins: free ? hour : null })
+    const busy = on === today && day?.date === today ? busyOf(day) : null
+    const free = busy && minute >= opensAt ? venue.nets.ids.find((net) => kindFree(busy, net, minute, minute + netMinutes(venue.nets.least))) : undefined
+    setSheet({ kind: 'new', date: on, net: free ?? venue.nets.ids[0], begins: free ? minute : null })
   }
   const tiles = [
     { name: 'Today', sum: sums.today.amount, note: `${rupees(sums.today.paid)} collected`, go: () => goToDay(today) },

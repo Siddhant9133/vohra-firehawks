@@ -169,15 +169,6 @@ body { background: radial-gradient(900px 520px at 82% -160px, rgb(255 74 28 / 0.
 .sheet form, .one { display: grid; gap: 1.1rem; }
 .sheet h2 { padding-right: 3.5rem; font-size: 2rem; line-height: 1.1; overflow-wrap: anywhere; }
 .two { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 0.75rem; }
-.hours { min-width: 0; padding: 0; border: 0; }
-.hours legend { display: flex; justify-content: space-between; width: 100%; padding: 0 0 0.5rem; font-size: 0.9375rem; font-weight: 500; }
-.hours legend span { color: var(--lamp); }
-.hours > div { display: grid; grid-template-columns: repeat(6, 1fr); gap: 6px; }
-.hours button { min-height: 44px; padding: 0; border: 0; border-radius: 9px; background: rgb(255 255 255 / 0.07); font-size: 0.875rem; white-space: nowrap; }
-.hours button:hover:not(:disabled) { background: rgb(255 255 255 / 0.16); }
-.hours button:disabled { background: none; box-shadow: inset 0 0 0 1px var(--line); color: #6d6d78; text-decoration: line-through; cursor: default; }
-.hours button[aria-pressed='true'], .hours button[aria-pressed='true']:hover { background: var(--ember); color: #160400; font-weight: 600; }
-.hours .problem { margin-top: 0.5rem; }
 .sheet .switch button { flex: 1; min-height: 44px; }
 .tag { justify-self: start; padding: 0.25rem 0.7rem; border-radius: 8px; background: rgb(112 136 232 / 0.25); color: #ccd6ff; font-size: 0.9375rem; font-weight: 560; }
 .tag[data-kind='paid'] { background: rgb(255 74 28 / 0.22); color: #ffc2ad; }
@@ -194,6 +185,8 @@ body { background: radial-gradient(900px 520px at 82% -160px, rgb(255 74 28 / 0.
 .said { inset: auto auto 1.5rem 1.5rem; max-width: min(100vw - 3rem, 26rem); margin: 0; padding: 0.95rem 1.3rem; border: 0; border-radius: 14px; background: #e6e6ea; color: #0b0b0d; font-weight: 530; line-height: 1.4; box-shadow: 0 20px 50px rgb(0 0 0 / 0.6); }
 .said:popover-open { animation: rise 0.4s var(--ease); }
 
+.sheet-in > .fine { margin-top: 0.6rem; }
+.sheet-in > .switch { margin-block: 1.1rem 1.25rem; }
 @media (max-width: 1080px) {
   .board { --bar: 132px; }
   .bar { grid-template-columns: 1fr auto; }
@@ -225,7 +218,6 @@ body { background: radial-gradient(900px 520px at 82% -160px, rgb(255 74 28 / 0.
   .record { flex-basis: 100%; grid-template-columns: 1.4fr 1fr; padding: 0.9rem 0 0.5rem; }
   .record-made { display: none; }
   .record-sum { grid-column: 1 / -1; display: flex; gap: 0.75rem; }
-  .hours > div { grid-template-columns: repeat(5, 1fr); }
   .board { --axis: 2.9rem; }
   .board-names h2 { padding-inline: 0.3rem; font-size: 0.875rem; line-height: 1.2; }
   .mark { padding-inline: 0.4rem; }

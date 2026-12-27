@@ -1,7 +1,7 @@
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { Refusal, readBooking, readOwnBooking, readSlot, text, type Body } from '../shared/booking.ts'
-import { isDate, minuteAt, mobile, momentOf, takenHours, todayAt, venue } from '../shared/venue.ts'
+import { isDate, minuteAt, mobile, momentOf, todayAt, venue } from '../shared/venue.ts'
 import type { Booking, Store } from './store.ts'
 
 type Options = { store: Store; password: string; now?: () => number; trustProxy?: boolean; /** The header in which the host puts the visitor's address */ ipHeader?: string }
@@ -78,11 +78,7 @@ export function createApi({ store, password, now = Date.now, trustProxy = false,
   const forPlayer = (booking: Booking) => ({ ...booking, canCancel: canCancel(booking) })
 
   const routes: Record<string, (req: IncomingMessage, res: ServerResponse, body: Body, url: URL) => unknown> = {
-    'GET /api/availability': async () => {
-      const busy = await store.busy(todayAt(now()), venue.daysAhead)
-      // `taken` is for pages from before the nets had their own times
-      return { now: now(), busy, taken: Object.fromEntries(Object.entries(busy).map(([date, nets]) => [date, takenHours(nets)])) }
-    },
+    'GET /api/availability': async () => ({ now: now(), busy: await store.busy(todayAt(now()), venue.daysAhead) }),
     'POST /api/bookings': async (req, res, body) => {
       limit(req, 'book', 12)
       const wanted = readBooking(body, now())

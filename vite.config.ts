@@ -35,8 +35,8 @@ const shareCard = (booking: boolean): Plugin => ({
     if (booking) return card
     return card
       .replace(' and PS Lounge, Book Online', ' and PS Lounge')
-      .replace('See the free hours live, book your slot online and pay at the turf.', 'See the turf, the prices and what your game costs each.')
-      .replace('Floodlit box cricket with live online booking, and', 'Floodlit box cricket, and')
+      .replace('See the free times live, book your overs online and pay at the turf.', 'See the nets, the prices and what your overs cost each.')
+      .replace('Floodlit cricket nets with live online booking, and', 'Floodlit cricket nets, and')
   },
 })
 

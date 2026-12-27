@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { venue, clock } from '../../shared/venue'
+import { venue, clock, timeOf } from '../../shared/venue'
 import cityTall from '../assets/lounge-city-tall.webp'
 import city from '../assets/lounge-city.webp'
 import footballTall from '../assets/lounge-football-tall.webp'
@@ -7,7 +7,7 @@ import football from '../assets/lounge-football.webp'
 import questTall from '../assets/lounge-quest-tall.webp'
 import quest from '../assets/lounge-quest.webp'
 import { contact, lounge } from '../content/site'
-import type { BookingState } from '../lib/useBooking'
+import { dayName, type BookingState } from '../lib/useBooking'
 
 const colors = { football: '#59d98a', city: '#ff5fa8', quest: '#ffb27a' }
 const pictures = { football: [football, footballTall], city: [city, cityTall], quest: [quest, questTall] }
@@ -23,7 +23,7 @@ export function Lounge({ booking }: { booking: BookingState }) {
     lounge.price && ['Price', lounge.price],
     lounge.hours && ['Hours', lounge.hours],
   ].filter(Boolean) as [string, string][]
-  const next = booking.ready ? booking.openHours(booking.date)[0] : undefined
+  const { next, dates } = booking
   const { name, line, film } = GAMES[game]
   const tabs = GAMES.map(({ name }, i) => <button key={name} type="button" aria-pressed={i === game} onClick={() => setGame(i)}>{name}</button>)
 
@@ -47,11 +47,11 @@ export function Lounge({ booking }: { booking: BookingState }) {
           <p className="shelf-line" aria-live="polite"><b>{name}.</b> {line}</p>
         </div>
         <div className="wait">
-          <p className="wait-say">There is a PS lounge at Vohra Firehawks too. Play FIFA, GTA and many more until it is your turn on the turf.</p>
+          <p className="wait-say">There is a PS lounge at Vohra Firehawks too. Play FIFA, GTA and many more until it is your turn in the nets.</p>
           <ol>
-            <li><b>Come early</b><span>Ten minutes before your slot is plenty{next !== undefined ? `. The next free hour on the turf is ${clock(next)}` : ''}.</span></li>
+            <li><b>Come early</b><span>Ten minutes before your slot is plenty{next ? `. The next free net is ${dayName(next.date, dates).replace(/^To/, 'to')} at ${timeOf(next.at)}` : ''}.</span></li>
             <li><b>Pick up a controller</b><span>Ask the team for a free PS setup and choose a game.</span></li>
-            <li><b>Walk out to bat</b><span>When your hour comes up, the turf is yours. Open {clock(venue.opens)} to {clock(venue.closes)}.</span></li>
+            <li><b>Walk out to bat</b><span>When your time comes up, the net is yours. Open {clock(venue.opens)} to {clock(venue.closes)}.</span></li>
           </ol>
           <div className="wait-more" id="book-ps">
             <h3>Book the PS</h3>

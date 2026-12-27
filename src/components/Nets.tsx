@@ -18,7 +18,7 @@ export function Nets({ booking }: { booking: BookingState }) {
           <dl className="nets-prices">{[10, 20].map((overs) => <div key={overs}><dt>{overs} overs</dt><dd>{rupees(netPrice(overs))}<small>{lengthOf(netMinutes(overs))}</small></dd></div>)}</dl>
           <div className="nets-go">
             {venue.nets.ids.map((net) => <button key={net} type="button" className="button" onClick={() => { booking.choose(net); goTo('book') }}>{kindNames[net]}</button>)}
-            <a className="hero-more" href="#play">Plan a game</a>
+            <a className="hero-more" href="#play">Plan your overs</a>
           </div>
         </div>
       </div>

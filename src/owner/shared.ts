@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { kindNames, longDate, netsOf, rupees, venue, type Busy, type Kind, type Range } from '../../shared/venue'
+import { kindNames, longDate, netsOf, rupees, venue, type Busy, type Net, type Range } from '../../shared/venue'
 import type { Booking } from '../lib/api'
 import { span } from '../lib/useBooking'
 
@@ -15,7 +15,7 @@ export type Overview = {
   unpaid: { count: number; amount: number; list: Booking[] }
 }
 /** What the panel on the side shows: a form for a new booking, or one that is there. */
-export type Sheet = { kind: 'new'; date: string; net: Kind; begins: number | null } | { kind: 'view'; booking: Booking }
+export type Sheet = { kind: 'new'; date: string; net: Net; begins: number | null } | { kind: 'view'; booking: Booking }
 export type Act = (path: string, body: unknown, said?: string) => Promise<boolean>
 
 export const noSum: Sum = { bookings: 0, mins: 0, amount: 0, paid: 0 }
@@ -25,7 +25,7 @@ export const addUp = (rows: Sum[]) =>
 /** What is gone on each net: the bookings and what the owner closed. */
 export const busyOf = (day: Day) =>
   Object.fromEntries(venue.nets.ids.map((net) => [net, [...day.closed[net], ...day.bookings.filter((b) => b.status === 'confirmed' && netsOf(b.net).includes(net)).map((b): Range => [b.begins, b.begins + b.mins])].sort((a, b) => a[0] - b[0])])) as Busy
-/** "Whole turf, Friendly match" or "Arm thrower, 20 overs" */
+/** "Real bowling, 20 overs", or "All nets, Friendly match" for one from before the nets were sold one by one */
 export const whatOf = (b: Booking) => `${kindNames[b.net]}, ${b.net === 'turf' ? b.format : `${b.overs} overs`}`
 /** Minutes as hours, to one place. */
 export const hoursOf = (mins: number) => Math.round(mins / 6) / 10

@@ -23,7 +23,7 @@ export function App() {
         <Lounge booking={booking} />
         <Nets booking={booking} />
         <Planner booking={booking} />
-        <GoodToKnow booking={booking} />
+        <GoodToKnow />
         <Visit />
       </main>
     </>

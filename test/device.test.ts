@@ -49,19 +49,19 @@ test('the panel in the browser answers just like the server', async () => {
     assert.deepEqual(tidy(b, 1), tidy(a, 0), path)
     return b
   }
-  const game = { name: 'Asha', phone: '98765 43210', team: 'Tigers', players: 10, format: 'Friendly match' }
+  const game = { net: 'arm', name: 'Asha', phone: '98765 43210', team: 'Tigers', players: 10 }
   const add = async (more: object) => { await new Promise((r) => setTimeout(r, 3)); now += 1000; return both('/owner/bookings', () => ({ ...game, ...more })) }
-  await add({ date: '2027-01-06', hours: [18, 19] })
-  await add({ date: '2027-01-06', hours: [19, 20] }) // refused: 7 PM is gone
-  await add({ date: '2027-01-05', hours: [9], amount: 700, paid: true, name: 'Ravi', phone: '' })
-  await add({ date: '2027-01-08', hours: [7], name: '100% Zed' })
-  await add({ date: '2026-12-30', hours: [7, 8], amount: 1800 })
-  for (const wrong of [{ hours: [] }, { hours: [6], date: '2030-01-01' }, { date: '2027-01-08', hours: [9], amount: 1.5 }, { date: '2027-01-08', hours: [9], phone: '12' }]) await add(wrong)
+  await add({ date: '2027-01-06', begins: 1080, overs: 40 })
+  await add({ date: '2027-01-06', begins: 1140, overs: 40 }) // refused: 7 PM is gone on that net
+  await add({ date: '2027-01-05', begins: 540, overs: 20, amount: 700, paid: true, name: 'Ravi', phone: '' })
+  await add({ date: '2027-01-08', begins: 420, overs: 20, name: '100% Zed' })
+  await add({ date: '2026-12-30', begins: 420, overs: 40, amount: 1800 })
+  for (const wrong of [{ overs: 11 }, { net: 'turf' }, { begins: 360, overs: 20, date: '2030-01-01' }, { date: '2027-01-08', begins: 540, overs: 20, amount: 1.5 }, { date: '2027-01-08', begins: 540, overs: 20, phone: '12' }]) await add(wrong)
   const slot = { date: '2027-01-08', begins: 720, mins: 60 }
   await both('/owner/block', () => slot)
   await both('/owner/block', () => slot)
   await both('/owner/block', () => ({ ...slot, begins: 420 }))
-  await add({ date: '2027-01-08', hours: [11, 12] })
+  await add({ date: '2027-01-08', begins: 660, overs: 40 })
   await both('/owner/block', () => ({ ...slot, begins: 780 }))
   await both('/owner/unblock', () => ({ ...slot, begins: 780 }))
   await both('/owner/block', () => ({ ...slot, net: 'arm', begins: 900 }))
@@ -69,18 +69,18 @@ test('the panel in the browser answers just like the server', async () => {
   await add({ date: '2027-01-08', net: 'arm', overs: 10, begins: 910 }) // refused: closed
   await add({ date: '2027-01-08', net: 'arm', overs: 20, begins: 960, name: 'Net' })
   await add({ date: '2027-01-08', net: 'bowl', overs: 10, begins: 970 })
-  await add({ date: '2027-01-08', hours: [16] }) // refused: the nets are in use
+  await both('/owner/block', () => ({ ...slot, begins: 960 })) // refused: two of the nets are in use
   await both('/owner/paid', (side) => ({ ref: refs[0][side], paid: true }))
   await both('/owner/cancel', (side) => ({ ref: refs[2][side] }))
   await both('/owner/cancel', () => ({ ref: 'VF-NONE22' }))
-  await add({ date: '2027-01-08', hours: [7] }) // the hour is free again
+  await add({ date: '2027-01-08', begins: 420, overs: 20 }) // the hour is free again
   for (const path of ['/owner/overview', '/owner/day?date=2027-01-06', '/owner/day?date=2027-01-08', '/owner/day?date=x', '/owner/revenue?year=2027', '/owner/revenue?year=2026', '/owner/revenue?year=x']) await both(path)
   for (const words of ['asha', 'TIGERS', '100%', '43210', '%%', 'x', 'nobody']) await both('/owner/search', () => ({ words }))
   assert.equal(refs.length, 7)
 })
 
 test('two tabs booking one hour: one gets it', async () => {
-  const game = { date: '2027-01-09', hours: [20], name: 'Two Tabs', phone: '', team: '', players: 2, format: 'Net practice' }
+  const game = { date: '2027-01-09', net: 'bowl', begins: 1200, overs: 20, name: 'Two Tabs', phone: '', team: '', players: 2 }
   const answers = await Promise.all([1, 2, 3].map(() => local('/owner/bookings', game))) as { status: unknown }[]
   assert.deepEqual(answers.map((a) => a.status).sort(), [409, 409, 'confirmed'])
 })

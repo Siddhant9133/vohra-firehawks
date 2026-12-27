@@ -6,9 +6,9 @@ import type { Db, Statement } from './db.ts'
 export type Booking = {
   ref: string
   date: string
-  /** The whole turf, or one of the nets */
+  /** One of the nets. 'turf' is all of them, in bookings from before they were sold one by one */
   net: Kind
-  /** 0 for the whole turf, which goes by the hour */
+  /** 0 in those old bookings, which went by the hour */
   overs: number
   /** Minute of the day */
   begins: number
@@ -63,7 +63,7 @@ const busyFrom = (rows: { net: Net; at: number }[]) => Object.fromEntries(venue.
 
 export async function openStore(db: Db) {
   await db.run(...TABLES)
-  // Databases from before do not have these columns and this table yet. Everything in them is an hour of the whole turf
+  // Databases from before do not have these columns and this table yet. Everything in them is an hour of all the nets
   const [columns, tables] = await db.run(["SELECT name FROM pragma_table_info('bookings')"], ["SELECT name FROM sqlite_master WHERE type = 'table'"])
   const missing = LATER.filter(([name]) => !columns.rows.some((column) => column.name === name))
   const has = (name: string) => tables.rows.some((table) => table.name === name)

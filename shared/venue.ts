@@ -1,20 +1,15 @@
 /**
- * How the turf is run: hours, rates and rules. The website and the booking server both
+ * How the place is run: hours, prices and rules. The website and the booking server both
  * read this file, so a price changed here changes everywhere.
  */
 export const venue = {
   /** First hour on sale, and the hour the turf closes (24 is midnight). */
   opens: 6,
   closes: 24,
-  /** Rupees per hour. `from` is the hour at which a rate starts. */
-  rates: {
-    weekday: [{ from: 6, price: 1000 }, { from: 17, price: 1500 }],
-    weekend: [{ from: 6, price: 1200 }, { from: 17, price: 1800 }],
-  },
   /** How many days ahead people can book, today included. */
   daysAhead: 14,
-  maxHours: 4,
-  maxPlayers: 40,
+  /** The most people on one net. */
+  maxPlayers: 12,
   /** Players can cancel online until this many hours before the start. */
   cancelHours: 6,
   /** Upcoming bookings one phone number can hold. */
@@ -27,15 +22,16 @@ export const venue = {
 } as const
 
 export type Net = (typeof venue.nets.ids)[number]
-/** What a booking is for. The whole turf is sold by the hour and takes all the nets. */
+/** One net, or 'turf' for all of them at once: that is how the owner closes everything, and how bookings from before the nets were sold one by one are kept. */
 export type Kind = Net | 'turf'
-export const kindNames: Record<Kind, string> = { turf: 'Whole turf', arm: 'Arm thrower', machine: 'Bowling machine', bowl: 'Real bowling' }
+export const kindNames: Record<Kind, string> = { turf: 'All nets', arm: 'Arm thrower machine', machine: 'Bowling machine', bowl: 'Real bowling' }
 export const netsOf = (kind: Kind): readonly Net[] => (kind === 'turf' ? venue.nets.ids : [kind])
 
 /** Time is kept in pieces of five minutes. A piece of a net can be in the database only once. */
 export const PIECE = 5
 export const opensAt = venue.opens * 60
 export const closesAt = venue.closes * 60
+export const overChoices = Array.from({ length: (venue.nets.most - venue.nets.least) / venue.nets.step + 1 }, (_, i) => venue.nets.least + i * venue.nets.step)
 export const netPrice = (overs: number) => venue.nets.price + ((overs - venue.nets.least) / venue.nets.step) * venue.nets.more
 /** The minutes a net is kept for, with the time to change over. */
 export const netMinutes = (overs: number) => Math.ceil((overs * venue.nets.perOver + venue.nets.change) / PIECE) * PIECE
@@ -80,9 +76,6 @@ export function startsFor(ranges: readonly Range[], mins: number, from = opensAt
   return starts
 }
 
-export const formats = ['Friendly match', 'Net practice', 'Tournament', 'Office or party game'] as const
-export type Format = (typeof formats)[number]
-
 /** India has one time zone and no daylight saving, so a fixed offset is exact. */
 const IST = 5.5 * 3600_000
 const DAY = 86_400_000
@@ -93,8 +86,6 @@ const iso = (ms: number) => new Date(ms).toISOString().slice(0, 10)
 export const isDate = (value: unknown): value is string =>
   typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value) && !Number.isNaN(utc(value)) && iso(utc(value)) === value
 export const todayAt = (now: number) => iso(now + IST)
-/** The hour it is now in India, 0 to 23. */
-export const hourAt = (now: number) => new Date(now + IST).getUTCHours()
 export const addDays = (date: string, days: number) => iso(utc(date) + days * DAY)
 export const startOf = (date: string, hour: number) => utc(date) + hour * 3600_000 - IST
 /** A minute of a day in India. */
@@ -102,17 +93,6 @@ export const momentOf = (date: string, minute: number) => startOf(date, minute /
 /** The minute of the day it is now in India, down to the last five. */
 export const minuteAt = (now: number) => Math.floor(((now + IST) % DAY) / 60_000 / PIECE) * PIECE
 export const bookableDates = (now: number) => Array.from({ length: venue.daysAhead }, (_, i) => addDays(todayAt(now), i))
-
-export const allHours = Array.from({ length: venue.closes - venue.opens }, (_, i) => venue.opens + i)
-export const isWeekend = (date: string) => [0, 6].includes(new Date(utc(date)).getUTCDay())
-export function priceOf(date: string, hour: number) {
-  const rates = venue.rates[isWeekend(date) ? 'weekend' : 'weekday']
-  return rates.findLast((rate) => hour >= rate.from)?.price ?? rates[0].price
-}
-export const totalOf = (date: string, hours: readonly number[]) => hours.reduce((sum, hour) => sum + priceOf(date, hour), 0)
-
-/** The hours in which the whole turf cannot be had, because something is on. */
-export const takenHours = (busy: Busy) => allHours.filter((hour) => !kindFree(busy, 'turf', hour * 60, hour * 60 + 60))
 
 /** 1140 becomes "7 PM", 1165 becomes "7:25 PM". */
 export function timeOf(minute: number) {

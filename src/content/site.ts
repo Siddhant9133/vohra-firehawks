@@ -1,5 +1,5 @@
 import { cloud } from './cloud'
-import type { Format } from '../../shared/venue'
+import type { Net } from '../../shared/venue'
 
 const pages = import.meta.env.VITE_SHOWCASE === '1'
 /** On GitHub Pages with a database: booking works, straight from the browser to Supabase. */
@@ -8,7 +8,7 @@ export const online = pages && cloud.url !== ''
 export const showcase = pages && !online
 
 /**
- * Words and contact details. Hours, prices and booking rules are in shared/venue.ts.
+ * Words and contact details. Hours, prices, the nets' names and booking rules are in shared/venue.ts.
  * An empty contact detail shows as "coming soon", and its button stays away.
  */
 export const contact = {
@@ -47,27 +47,9 @@ export const features = [
   { title: 'Another lane next door', text: 'Someone else can bat on the other side of the net while you bowl.' },
 ]
 
-type Dot = [x: number, y: number, kind: 'field' | 'bat' | 'bowl' | 'wait']
-/** Where people stand, on a plan of 340 by 200. Every list has the same length so that the dots can walk. */
-export const plays: { format: Format; label: string; players: string; hours: number; text: string; dots: Dot[] }[] = [
-  {
-    format: 'Friendly match', label: 'Friendly match', players: '6 to 8 a side', hours: 2,
-    text: 'Two teams, a toss and as many overs as the clock allows. Two hours fits a full match with a break between innings.',
-    dots: [[258, 92, 'bat'], [82, 118, 'bat'], [74, 96, 'bowl'], [296, 100, 'field'], [200, 40, 'field'], [120, 38, 'field'], [276, 46, 'field'], [196, 160, 'field'], [110, 160, 'field'], [282, 156, 'field'], [40, 60, 'field'], [40, 144, 'field']],
-  },
-  {
-    format: 'Net practice', label: 'Net practice', players: '2 to 6 players', hours: 1,
-    text: 'One net, no scoreboard. Say how many overs you want to face, and pay for those.',
-    dots: [[258, 92, 'bat'], [82, 118, 'wait'], [74, 96, 'bowl'], [54, 96, 'wait'], [36, 96, 'wait'], [180, 150, 'field'], [180, 50, 'field'], [20, 96, 'wait'], [20, 96, 'wait'], [20, 96, 'wait'], [20, 96, 'wait'], [20, 96, 'wait']],
-  },
-  {
-    format: 'Tournament', label: 'Tournament', players: '4 or more teams', hours: 4,
-    text: 'Take four hours together and run short matches back to back. The next side pads up while this one plays.',
-    dots: [[258, 92, 'bat'], [82, 118, 'bat'], [74, 96, 'bowl'], [296, 100, 'field'], [220, 40, 'field'], [150, 40, 'field'], [220, 160, 'field'], [150, 160, 'field'], [60, 22, 'wait'], [78, 22, 'wait'], [96, 22, 'wait'], [114, 22, 'wait']],
-  },
-  {
-    format: 'Office or party game', label: 'Office or party', players: 'Up to 40 people', hours: 3,
-    text: 'Mixed teams, soft rules, everybody bats. Leave the last half hour for photos and cake.',
-    dots: [[258, 92, 'bat'], [82, 118, 'bat'], [74, 96, 'bowl'], [296, 100, 'field'], [210, 56, 'field'], [170, 36, 'field'], [250, 40, 'field'], [170, 164, 'field'], [210, 150, 'field'], [126, 150, 'field'], [126, 50, 'field'], [250, 160, 'field']],
-  },
-]
+/** What each net is. `short` stands on its button in the booking. */
+export const netWords: Record<Net, { short: string; text: string }> = {
+  arm: { short: 'A machine throws the ball', text: 'A machine throws the ball to you, so you can work on one shot again and again.' },
+  machine: { short: 'A machine bowls the ball', text: 'The professional machine, the kind serious players train with.' },
+  bowl: { short: 'Bowled by hand', text: 'No machine. The ball is bowled by hand, like in a match.' },
+}
