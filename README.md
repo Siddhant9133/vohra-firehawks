@@ -1,0 +1,61 @@
+# Vohra Firehawks
+
+Box cricket turf website with live slot booking and an owner page. React, TypeScript, three.js and Vite on the front; a small Node server with an SQLite database behind it.
+
+## Run it
+
+Double-click **Start website.bat**, or:
+
+    npm ci
+    npm run build
+    npm start        # http://localhost:4173, owner page at /owner
+
+`npm run dev` starts a development server with the same booking API. `npm test` runs the booking tests. Node 24 or newer is needed.
+
+The owner password is `OWNER_PASSWORD` in `.env`. The server makes a random one on first start. Change it there and restart.
+
+## Put in the real details before going live
+
+| What | Where |
+| --- | --- |
+| Hours, prices, days ahead, cancelling rule | `shared/venue.ts` |
+| Phone, address, map link, Instagram | `src/content/site.ts` (`contact`) |
+| PlayStation setup: console, setups, price, hours | `src/content/site.ts` (`lounge`). Empty entries stay off the page |
+| Games on the lounge screen | `lounge.games` in the same file: `name`, `line`, and `film` (`football`, `city` or `quest`) |
+| What the turf has (nets, lights, dugout) | `src/content/site.ts` (`features`) |
+| Questions and answers | `GoodToKnow` in `src/components/Sections.tsx` |
+| Pictures (now illustrations) | `src/assets` |
+| Full address of the share image | `og:image` in `index.html` |
+
+Run `npm run build` and restart after a change.
+
+## The look
+
+- The first screen is one pane of glass (`src/scene/glass.ts`), broken by a ball. `shards.ts` works out the cracks. The headline is normal page text; the scene prints it on the glass and lays the real text over it, so it can still be selected and read aloud.
+- The ball and the controller are built in code (`props.ts`, `pad.ts`). The controller is worked out in a web worker, so the page does not stall.
+- The turf tour (`tour.ts`, `arena.ts`) follows the scroll, and the floodlights come on along the way.
+- The PS lounge (`room.ts`) is an illustration, not a photo. The room was rendered once for its lamps and once for each half of the screen, so the film that is playing lights the room. The films are original scenes, not footage of the real games.
+- The nets game is `nets.ts`, with its rules in `src/lib/over.ts`. Mouse, touch, arrow keys with space, and a real controller all work.
+- 3D views are made when they come near, run only while they are on screen, and get coarser on a slow machine.
+- Without WebGL, or with reduced motion switched on, the page stays readable and still.
+
+## The owner page
+
+`src/owner.tsx` holds the page; its three parts are in `src/owner`: `DayBoard` (slots), `Revenue` and `Records` (bookings). `BookingSheet` is the panel on the side.
+
+- Revenue is the amount of every booking that is not cancelled, counted on the day of play. "Collected" is the part ticked as paid.
+- The owner can book for a walk-in or a caller: hours that have started, past days, more than four hours, another price, no phone number. Such a booking has `source` "owner" and does not ring.
+- Unpaid games are the ones that have started and are not ticked as paid, however long ago.
+
+## How booking works
+
+- Every hour of a day can be in the database once (`slots` has the primary key date + hour), so two teams cannot get the same slot, even when they press Book together.
+- Prices are worked out on the server. Payment is at the turf; the owner ticks bookings as paid.
+- The server sends no messages. The owner page looks for new bookings every 10 seconds, whatever day they are for, and rings if alerts are on. It has to be open for that.
+- Bookings hold names and phone numbers. They are in `data/bookings.db`: back this file up and keep it private.
+
+## Hosting
+
+It needs a host that runs Node all the time and keeps files on a persistent disk (a VPS, or Render or Railway with a disk). Vercel and Netlify do not keep the database file. Set `OWNER_PASSWORD`, `DATABASE` (a path on the disk) and `TRUST_PROXY=1`, and serve it over HTTPS.
+
+`render.yaml` sets all of this up on Render: New > Blueprint, pick this repository, and type an owner password when asked.

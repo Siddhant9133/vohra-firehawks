@@ -1,0 +1,118 @@
+import { useEffect, useRef, useState } from 'react'
+import { clock, priceOf, rupees } from '../../shared/venue'
+import lounge from '../assets/room.webp'
+import turf from '../assets/night.webp'
+import { dayName, goTo, type BookingState } from '../lib/useBooking'
+import type { Glass, Realm } from '../scene/glass'
+
+const words: Record<Realm, { lines: [string, string]; text: string; more: [id: string, label: string] }> = {
+  turf: {
+    lines: ['Play under', 'the lights.'],
+    text: 'Box cricket on floodlit turf, netted on every side. See which hours are free and book yours in a minute.',
+    more: ['turf', 'See the turf'],
+  },
+  lounge: {
+    lines: ['Pads off.', 'Pads on.'],
+    text: 'There is a PlayStation setup here too. Stay on after the match, or come in just to play.',
+    more: ['lounge', 'See the PS lounge'],
+  },
+}
+
+export function Hero({ booking }: { booking: BookingState }) {
+  const [realm, setRealm] = useState<Realm>('turf')
+  const [thrown, setThrown] = useState(false)
+  const canvas = useRef<HTMLCanvasElement>(null)
+  const panel = useRef<HTMLDivElement>(null)
+  const glass = useRef<Glass | null>(null)
+  const wanted = useRef(realm)
+  const [live, setLive] = useState(false)
+  const { lines, text, more } = words[realm]
+
+  useEffect(() => {
+    wanted.current = realm
+    glass.current?.setRealm(realm)
+    glass.current?.print()
+  }, [realm])
+
+  useEffect(() => {
+    const element = canvas.current!
+    const pane = panel.current!
+    const calm = matchMedia('(prefers-reduced-motion: reduce)').matches
+    let gone = false
+    let inView = true
+    const run = () => (inView && !document.hidden ? glass.current?.start() : glass.current?.stop())
+    const size = new ResizeObserver(() => glass.current?.resize())
+    const sight = new IntersectionObserver(([entry]) => { inView = entry.isIntersecting; run() })
+    const point = (event: PointerEvent) => {
+      if (event.pointerType !== 'mouse') return
+      const box = element.getBoundingClientRect()
+      const [x, y] = [event.clientX - box.left, event.clientY - box.top]
+      glass.current?.point(x, y, y >= 0 && y <= box.height)
+    }
+    const leave = () => glass.current?.point(0, 0, false)
+    // The page is readable before the 3D code arrives, and stays so without WebGL
+    void Promise.all([import('../scene/glass'), document.fonts.load("500 90px 'Archivo Variable'"), document.fonts.load("800 62px 'Archivo Variable'")])
+      .then(([{ createGlass }]) => {
+        if (gone) return
+        glass.current = createGlass(element, pane, { turf, lounge }, calm)
+        glass.current.resize()
+        glass.current.setRealm(wanted.current)
+        size.observe(element)
+        size.observe(pane)
+        sight.observe(element)
+        document.addEventListener('visibilitychange', run)
+        addEventListener('pointermove', point, { passive: true })
+        document.documentElement.addEventListener('pointerleave', leave)
+        setLive(true)
+      })
+      .catch((problem) => console.warn('The glass could not start', problem))
+    return () => {
+      gone = true
+      size.disconnect()
+      sight.disconnect()
+      document.removeEventListener('visibilitychange', run)
+      removeEventListener('pointermove', point)
+      document.documentElement.removeEventListener('pointerleave', leave)
+      glass.current?.dispose()
+      glass.current = null
+    }
+  }, [])
+
+  const { date, dates, ready, openHours, pick } = booking
+  const next = ready ? openHours(date)[0] : undefined
+  const day = dayName(date, dates)
+
+  return (
+    <section id="top" className="hero" data-live={live || undefined} data-realm={realm} onClick={(event) => {
+      if ((event.target as Element).closest('a, button') || getSelection()?.toString()) return
+      const box = canvas.current!.getBoundingClientRect()
+      glass.current?.throwAt(event.clientX - box.left, event.clientY - box.top)
+      setThrown(true)
+    }}>
+      <canvas ref={canvas} aria-hidden="true" />
+      <div ref={panel} className="hero-panel">
+        <div className="hero-words">
+          <h1><span data-print>{lines[0]}</span> <span data-print>{lines[1]}</span></h1>
+          <p>{text}</p>
+          <div className="hero-actions">
+            <a className="button" href="#book">Book the turf</a>
+            <a className="hero-more" href={`#${more[0]}`}>{more[1]}</a>
+          </div>
+        </div>
+        <div className="hero-foot">
+          <div className="switch" role="group" aria-label="What to look at">
+            <button type="button" aria-pressed={realm === 'turf'} onClick={() => setRealm('turf')}>Turf</button>
+            <button type="button" aria-pressed={realm === 'lounge'} onClick={() => setRealm('lounge')}>PS lounge</button>
+          </div>
+          {live && !thrown && <p className="hero-hint">{realm === 'turf' ? 'Tap the glass to bowl one' : 'Tap the glass'}</p>}
+          {next !== undefined && (
+            <button type="button" className="hero-next" onClick={() => { pick(date, [next]); goTo('book') }}>
+              <span>Next free</span> <b>{day === 'Today' || day === 'Tomorrow' ? day : longDay(day)}, {clock(next)}</b> <span>{rupees(priceOf(date, next))}</span>
+            </button>
+          )}
+        </div>
+      </div>
+    </section>
+  )
+}
+const longDay = (day: string) => day.slice(0, 3)

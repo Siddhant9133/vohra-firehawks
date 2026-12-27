@@ -1,0 +1,24 @@
+# One-click setup on render.com: New > Blueprint > this repository.
+# The disk keeps the bookings, and Render only gives disks to paid plans.
+services:
+  - type: web
+    name: vohra-firehawks
+    runtime: node
+    region: singapore
+    plan: starter
+    buildCommand: npm ci --include=dev && npm run build
+    startCommand: npm start
+    healthCheckPath: /
+    disk:
+      name: bookings
+      mountPath: /var/data
+      sizeGB: 1
+    envVars:
+      - key: NODE_VERSION
+        value: "24"
+      - key: DATABASE
+        value: /var/data/bookings.db
+      - key: TRUST_PROXY
+        value: "1"
+      - key: OWNER_PASSWORD
+        sync: false # Render asks for it. It is never kept in the code
