@@ -17,9 +17,21 @@ const bookingApi: Plugin = {
 /** VITE_SHOWCASE=1 makes the copy for GitHub Pages: no booking, no owner page, in a folder of its own. */
 const pages = process.env.VITE_SHOWCASE === '1'
 
+const home = 'https://siddhant9133.github.io/vohra-firehawks/'
+/** WhatsApp only shows a picture with a full address, and this copy cannot promise online booking. */
+const shareCard: Plugin = {
+  name: 'share-card',
+  transformIndexHtml: (html) => html
+    .replace(/(og:image" content=")[^"]*/, `$1${home}og.jpg`)
+    .replace('</title>', `</title>\n    <meta property="og:url" content="${home}" />`)
+    .replace(' and PS Lounge, Book Online', ' and PS Lounge')
+    .replace('See the free hours live, book your slot online and pay at the turf.', 'See the turf, the prices and what your game costs each.')
+    .replace('Floodlit box cricket with live online booking, and', 'Floodlit box cricket, and'),
+}
+
 export default defineConfig({
   base: pages ? '/vohra-firehawks/' : '/',
-  plugins: [react(), bookingApi],
+  plugins: [react(), bookingApi, ...(pages ? [shareCard] : [])],
   // The older target keeps media queries in the form that iPhones before iOS 16.4 understand
   build: { outDir: pages ? 'dist-pages' : 'dist', cssTarget: ['chrome100', 'safari15'], rollupOptions: { input: pages ? ['index.html'] : ['index.html', 'owner.html'] } },
 })
