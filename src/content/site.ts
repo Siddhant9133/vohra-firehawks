@@ -32,7 +32,7 @@ export const lounge = {
   price: '',
   /** Example: 'Every day, 11 AM to midnight' */
   hours: '',
-  /** What is on the big screen. `film` is football, city or quest; the last one stands for the rest of the shelf. */
+  /** What is on the big screen. `film` is football or city, which can be played on the page, or quest, a film that stands for the rest of the shelf. */
   games: [
     { name: 'FIFA', film: 'football', line: 'Settle who is really the best in the team. Loser buys the next round.' },
     { name: 'GTA', film: 'city', line: 'Pass the controller round and see how long the car lasts.' },
@@ -42,9 +42,9 @@ export const lounge = {
 
 export const features = [
   { title: 'Netted on every side', text: 'Hit it as hard as you like. The ball stays in, and so does the game.' },
-  { title: 'Lights for the last over', text: 'Four floodlight towers cover both ends of the pitch and the boundary.' },
-  { title: 'A pitch down the middle', text: 'Marked creases and stumps at both ends, with turf all the way round.' },
-  { title: 'A dugout for the batting side', text: 'A covered bench just outside the net, with a clear view of the pitch.' },
+  { title: 'A roof, and lamps under it', text: 'You play covered. When the sun goes down, the lights run the whole length of the lane.' },
+  { title: 'Turf from end to end', text: 'Stumps stand on spring bases, so they come straight back up after a clean bowled.' },
+  { title: 'Another lane next door', text: 'Someone else can bat on the other side of the net while you bowl.' },
 ]
 
 type Dot = [x: number, y: number, kind: 'field' | 'bat' | 'bowl' | 'wait']

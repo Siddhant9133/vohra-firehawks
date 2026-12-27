@@ -18,8 +18,8 @@ function hull(px: number, y: number, z: number) {
   d = smoothMin(d, box(x - 0.98, y - 0.17, bend + 0.01, 0.52, 0.47, 0.245, 0.24), 0.22)
   // Each grip is a bent finger: full where the palm sits, slim at the end
   const grip = smoothMin(
-    roundCone(x, y, bend, 1.12, 0.08, -0.07, 1.275, -0.46, -0.05, 0.385, 0.312),
-    roundCone(x, y, bend, 1.275, -0.46, -0.05, 1.33, -1.0, 0.0, 0.312, 0.225), 0.02)
+    roundCone(x, y, bend, 1.12, 0.08, -0.07, 1.222, -0.42, -0.05, 0.385, 0.312),
+    roundCone(x, y, bend, 1.222, -0.42, -0.05, 1.29, -0.92, 0.0, 0.312, 0.218), 0.03)
   d = smoothMin(d, grip, 0.26)
   // A low collar round each stick
   return smoothMin(d, smoothMax(Math.hypot(x - STICK.x, y - STICK.y) - 0.335, Math.abs(bend + 0.02) - 0.205, 0.1), 0.1)
@@ -28,12 +28,15 @@ const arrowShape = (u: number, v: number, w: number, grow = 0) =>
   // u points at the middle of the cross, v goes across it
   smoothMax(box(u, v, w, 0.102 + grow, 0.078 + grow, 0.05, 0.026), (v + u - 0.112 - grow * 1.4) * 0.7, 0.022)
 const quarter = (i: number) => Math.PI / 2 - (i * Math.PI) / 2
+const COS = [0, 1, 0, -1]
+const SIN = [1, 0, -1, 0]
 
 function wells(px: number, y: number) {
   let d = 9
   if (Math.hypot(Math.abs(px) - KEYS.x, y - KEYS.y) > 0.42) return d
   for (let i = 0; i < 4; i++) {
-    const [c, s] = [Math.cos(quarter(i)), Math.sin(quarter(i))]
+    const c = COS[i]
+    const s = SIN[i]
     if (px > 0) d = Math.min(d, Math.hypot(px - KEYS.x - c * KEYS.out, y - KEYS.y - s * KEYS.out) - KEYS.r - 0.013)
     else {
       const [u, v] = [px + KEYS.x - c * ARROW.out, y - KEYS.y - s * ARROW.out]
@@ -56,6 +59,8 @@ function middle(px: number, y: number) {
   const x = Math.abs(px)
   let d = smoothMin(Math.hypot(x - STICK.x, y - STICK.y) - 0.355, box(x, y + 0.34, 0, 0.5, 0.3, 9, 0.1), 0.12)
   d = smoothMin(d, box(x, y + 0.7, 0, 0.72, 0.3, 9, 0.1), 0.22)
+  // It runs on down the inside of each grip and ends in a point
+  d = smoothMin(d, smoothMax(x - 1.0 - (-y - 0.45) * 0.2, y + 0.3, 0.12), 0.16)
   return d
 }
 const touch = (x: number, y: number) => box(x, y - 0.4, 0, 0.56 - (0.66 - y) * 0.13, 0.265, 9, 0.075)
@@ -194,7 +199,7 @@ function bird(scale: number) {
 /** Triangle, circle, cross and square, drawn as thin rounded lines. */
 function glyphs() {
   const r = 0.05
-  const t = 0.008
+  const t = 0.0062
   const bar = (length: number, x: number, y: number, angle: number) => new CapsuleGeometry(t, length, 3, 8).rotateZ(angle).translate(x, y, 0)
   const side = r * 1.6
   const middle = (side * Math.sqrt(3)) / 4

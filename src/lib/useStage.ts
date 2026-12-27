@@ -2,9 +2,20 @@ import { useEffect, useRef, useState, type RefObject } from 'react'
 
 type Stage = { resize(): void; start(): void; stop(): void; dispose(): void }
 
+export const calm = () => matchMedia('(prefers-reduced-motion: reduce)').matches
+export const smallScreen = () => Math.min(innerWidth, innerHeight) < 700 || matchMedia('(hover: none)').matches
+
+/** Drawings are made one after the other: two at once would be felt while scrolling. */
+let line: Promise<unknown> = Promise.resolve()
+function inTurn<T>(work: () => Promise<T>) {
+  const mine = line.then(work)
+  line = mine.catch(() => {})
+  return mine
+}
+
 /**
- * Runs a drawing on a canvas only while it is worth it: made when the visitor gets near, moving while on screen,
- * and thrown away when it is far behind, so that a phone never holds more than two or three of them.
+ * Runs a drawing on a canvas only while it is worth it: made when the visitor gets near and moving while on screen.
+ * A computer keeps it from then on. A phone, which has less memory, lets go of the ones that are far away.
  */
 export function useStage<S extends Stage>(canvas: RefObject<HTMLCanvasElement | null>, make: (canvas: HTMLCanvasElement) => Promise<S>, ready?: (stage: S) => void) {
   const stage = useRef<S | null>(null)
@@ -14,55 +25,50 @@ export function useStage<S extends Stage>(canvas: RefObject<HTMLCanvasElement | 
 
   useEffect(() => {
     const element = canvas.current!
-    let near = false
+    let wanted = false
+    let gone = false
     let inView = false
     let making = false
     const run = () => (inView && !document.hidden ? stage.current?.start() : stage.current?.stop())
+    const drop = () => { stage.current?.dispose(); stage.current = null }
     const size = new ResizeObserver(() => stage.current?.resize())
     size.observe(element)
-    const wake = async () => {
+    const wake = () => {
       if (making || stage.current) return
       making = true
-      try {
+      inTurn(async () => {
+        if (!wanted || gone) return
         const made = await latest.current.make(element)
-        making = false
-        if (!near) return made.dispose()
+        if (!wanted || gone) return made.dispose()
         stage.current = made
         made.resize()
         latest.current.ready?.(made)
         setLive(true)
         run()
-      } catch (problem) {
+      }).catch((problem) => {
         // The words around it say the same thing, so the page goes on without the picture
-        making = false
         console.warn('A 3D view could not start', problem)
-      }
+      }).finally(() => { making = false })
     }
-    const around = new IntersectionObserver(([entry]) => {
-      near = entry.isIntersecting
-      if (near) void wake()
-      else if (stage.current) {
-        stage.current.dispose()
-        stage.current = null
-        setLive(false)
-      }
-    }, { rootMargin: '1100px' })
+    const around = new IntersectionObserver(([entry]) => { if (entry.isIntersecting) { wanted = true; wake() } }, { rootMargin: '1200px' })
+    const far = new IntersectionObserver(([entry]) => {
+      if (entry.isIntersecting || !wanted) return
+      wanted = false
+      drop()
+      setLive(false)
+    }, { rootMargin: '4200px' })
     const sight = new IntersectionObserver(([entry]) => { inView = entry.isIntersecting; run() })
     around.observe(element)
+    if (smallScreen()) far.observe(element)
     sight.observe(element)
     document.addEventListener('visibilitychange', run)
     return () => {
-      near = false
-      size.disconnect()
-      around.disconnect()
-      sight.disconnect()
+      gone = true
+      for (const one of [size, around, far, sight]) one.disconnect()
       document.removeEventListener('visibilitychange', run)
-      stage.current?.dispose()
-      stage.current = null
+      drop()
     }
   }, [canvas])
 
   return { stage, live }
 }
-export const calm = () => matchMedia('(prefers-reduced-motion: reduce)').matches
-export const smallScreen = () => Math.min(innerWidth, innerHeight) < 700 || matchMedia('(hover: none)').matches

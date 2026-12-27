@@ -2,6 +2,7 @@ import {
   ACESFilmicToneMapping, AdditiveBlending, BufferAttribute, BufferGeometry, Color, DoubleSide, Euler, Mesh, MeshBasicMaterial, PCFShadowMap, PerspectiveCamera,
   PointLight, Points, PointsMaterial, Quaternion, RingGeometry, ShaderMaterial, Vector3, WebGLRenderer,
 } from 'three'
+import { breathe, prepare } from '../lib/breathe'
 import { GAP_WIDTH, gapAngle, judge, type Result, type Shot } from '../lib/over'
 import { GROUND, buildArena, makeMachine, makeStumps } from './arena'
 import { makeBat } from './bat'
@@ -9,23 +10,22 @@ import { EMBER, makeBall } from './props'
 import { keepUp, studio } from './studio'
 
 export type NetsEvent = 'release' | 'bounce' | 'swing' | 'bat' | 'net' | 'stumps'
-export type Nets = ReturnType<typeof createNets>
+export type Nets = Awaited<ReturnType<typeof createNets>>
 type Ball = { speed: number; time: number; pace: number; line: number; straight: boolean; pitched: number; open: number; bounced: boolean; swung: { shot: Shot; at: number } | null; result: Result | null; over: number }
 
 const RELEASE = new Vector3(0, 1.87, GROUND.bowler + 0.35)
 const MEET = -0.95
 const G = 9.81
-const ease = (t: number) => t * t * (3 - 2 * t)
 const clamp = (v: number, a = 0, b = 1) => Math.min(b, Math.max(a, v))
 
 /** The batter's view in the nets. It plays the balls and says what became of them; the score is kept outside. */
-export function createNets(canvas: HTMLCanvasElement, { calm, small, on, done }: { calm: boolean; small: boolean; on: (event: NetsEvent, quality?: number) => void; done: (result: Result) => void }) {
+export async function createNets(canvas: HTMLCanvasElement, { calm, small, on, done }: { calm: boolean; small: boolean; on: (event: NetsEvent, quality?: number) => void; done: (result: Result) => void }) {
   const renderer = new WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' })
   renderer.toneMapping = ACESFilmicToneMapping
   renderer.toneMappingExposure = 1.05
   renderer.shadowMap.enabled = !small
   renderer.shadowMap.type = PCFShadowMap
-  const arena = buildArena({ blades: small ? 9000 : 52000, shadows: !small })
+  const arena = await buildArena({ blades: small ? 6000 : 24000, shadows: !small })
   const { scene } = arena
   const light = studio(renderer)
   scene.environment = light.texture
@@ -33,6 +33,7 @@ export function createNets(canvas: HTMLCanvasElement, { calm, small, on, done }:
   arena.towers.forEach((tower) => tower.set(1))
   arena.bench(1)
 
+  await breathe()
   const machine = makeMachine()
   machine.group.position.z = GROUND.bowler
   const stumps = makeStumps()
@@ -44,7 +45,9 @@ export function createNets(canvas: HTMLCanvasElement, { calm, small, on, done }:
   ball.scale.setScalar(0.05)
   ball.traverse((part) => { part.castShadow = true })
   ball.visible = false
+  await breathe()
   const { bat, hands } = makeBat()
+  await breathe()
   // A soft light over the batter's shoulder, so that the bat is not a shadow
   const fill = new PointLight('#dfe6ff', 2.6, 4.5)
   fill.position.set(0.5, 2.3, 1.5)
@@ -65,7 +68,10 @@ export function createNets(canvas: HTMLCanvasElement, { calm, small, on, done }:
     fragmentShader: 'uniform vec3 tint; uniform float power; varying float a; void main(){ gl_FragColor = vec4(mix(vec3(1., .86, .7), tint, min(1., a * 3.)) * pow(1. - a, 2.) * .55 * power, 1.); }',
   }))
   trail.frustumCulled = false
-  const past: Vector3[] = []
+  const past = Array.from({ length: LENGTH }, () => new Vector3())
+  const corner = new Vector3()
+  const [least, most] = [new Vector3(-GROUND.half + 0.12, 0, GROUND.back + 0.12), new Vector3(GROUND.half - 0.12, GROUND.height - 0.12, 9)]
+  let held = 0
 
   // The open gap: a curtain of light on the net, and the wedge of turf that leads to it
   const feet = new Vector3(0, 0, -0.4)
@@ -145,7 +151,7 @@ export function createNets(canvas: HTMLCanvasElement, { calm, small, on, done }:
   }
 
   const camera = new PerspectiveCamera(50, 1, 0.04, 320)
-  const eye = new Vector3(-0.16, 1.62, 0.72)
+  const eye = new Vector3(-0.16, 1.66, 0.78)
   const look = new Vector3(0, 0.95, -9)
   const wantLook = new Vector3()
   const wantEye = new Vector3()
@@ -178,6 +184,11 @@ export function createNets(canvas: HTMLCanvasElement, { calm, small, on, done }:
     { t: 0.75, at: new Vector3(-0.2, 1.4, -0.46), turn: new Quaternion().setFromEuler(new Euler(2.5, -0.42, 0.58)) },
     { t: 1.35, ...stand },
   ]
+  // One smooth curve through all of them: the speed never jumps from one pose to the next
+  poses.forEach((pose, i) => { const before = poses[i - 1]?.turn; if (before && before.dot(pose.turn) < 0) pose.turn = pose.turn.clone().set(-pose.turn.x, -pose.turn.y, -pose.turn.z, -pose.turn.w) })
+  const knots = poses.map(({ at, turn }) => [at.x, at.y, at.z, turn.x, turn.y, turn.z, turn.w])
+  const slopes = knots.map((now, i) => now.map((_, k) => (i === 0 || i === knots.length - 1 || i === 5 ? 0 : (knots[i + 1][k] - knots[i - 1][k]) / (poses[i + 1].t - poses[i - 1].t))))
+  const curve = [0, 0, 0, 0, 0, 0, 0]
   const turnAim = new Quaternion()
   const up = new Vector3(0, 1, 0)
   function poseBat() {
@@ -186,9 +197,11 @@ export function createNets(canvas: HTMLCanvasElement, { calm, small, on, done }:
     while (i < poses.length - 2 && t > poses[i + 1].t) i++
     const [a, b] = [poses[i], poses[i + 1]]
     const f = clamp((t - a.t) / (b.t - a.t))
-    const k = i === 5 || i === 4 ? ease(f) : f
-    bat.position.lerpVectors(a.at, b.at, k)
-    bat.quaternion.slerpQuaternions(a.turn, b.turn, k)
+    const span = b.t - a.t
+    const [f2, f3] = [f * f, f * f * f]
+    for (let k = 0; k < 7; k++) curve[k] = (2 * f3 - 3 * f2 + 1) * knots[i][k] + (f3 - 2 * f2 + f) * span * slopes[i][k] + (3 * f2 - 2 * f3) * knots[i + 1][k] + (f3 - f2) * span * slopes[i + 1][k]
+    bat.position.set(curve[0], curve[1], curve[2])
+    bat.quaternion.set(curve[3], curve[4], curve[5], curve[6]).normalize()
     const swinging = clamp(1 - Math.max(0, t - 0.7) / 0.6) * (t < 1.3 ? 1 : 0)
     turnAim.setFromAxisAngle(up, -state.swingAim * 0.75 * swinging)
     bat.quaternion.premultiply(turnAim)
@@ -225,7 +238,7 @@ export function createNets(canvas: HTMLCanvasElement, { calm, small, on, done }:
       ball.visible = false
       return
     }
-    if (!ball.visible) { ball.visible = true; past.length = 0; on('release') }
+    if (!ball.visible) { ball.visible = true; held = 0; on('release') }
     if (!b.bounced && f >= b.pitched) {
       b.bounced = true
       on('bounce')
@@ -275,7 +288,7 @@ export function createNets(canvas: HTMLCanvasElement, { calm, small, on, done }:
         arena.hitNet(x, y, z, 1.1)
         on('net')
         if (wall) { velocity.multiplyScalar(-0.09); velocity.y = 0 } else velocity.set(velocity.x * 0.3, -0.5, velocity.z * 0.3)
-        ball.position.clamp(new Vector3(-GROUND.half + 0.12, 0, GROUND.back + 0.12), new Vector3(GROUND.half - 0.12, GROUND.height - 0.12, 9))
+        ball.position.clamp(least, most)
         state.slow = 1
       }
     }
@@ -332,17 +345,16 @@ export function createNets(canvas: HTMLCanvasElement, { calm, small, on, done }:
     closing.scale.setScalar(0.121 + (1 - near) * 0.75)
 
     // Trail
-    if (ball.visible) past.unshift(ball.position.clone())
-    if (past.length > LENGTH || !ball.visible) past.pop()
+    if (ball.visible) { const newest = past.pop()!.copy(ball.position); past.unshift(newest); held = Math.min(LENGTH, held + 1) } else held = 0
     for (let i = 0; i < LENGTH; i++) {
-      const p = past[Math.min(i, past.length - 1)] ?? ball.position
-      const q = past[Math.min(i + 1, past.length - 1)] ?? p
-      const across = spare.copy(p).sub(q).cross(camera.position.clone().sub(p)).normalize().multiplyScalar(0.042 * (1 - i / LENGTH))
+      const p = held ? past[Math.min(i, held - 1)] : ball.position
+      const q = held ? past[Math.min(i + 1, held - 1)] : p
+      const across = spare.copy(p).sub(q).cross(corner.copy(camera.position).sub(p)).normalize().multiplyScalar(0.042 * (1 - i / LENGTH))
       trailAt.setXYZ(i * 2, p.x + across.x, p.y + across.y, p.z + across.z)
       trailAt.setXYZ(i * 2 + 1, p.x - across.x, p.y - across.y, p.z - across.z)
     }
     trailAt.needsUpdate = true
-    trail.visible = ball.visible && past.length > 2 && state.cut === 0
+    trail.visible = ball.visible && held > 2 && state.cut === 0
     grains.forEach((grain, i) => {
       if (grain.life <= 0) return
       grain.life -= slow
@@ -365,7 +377,7 @@ export function createNets(canvas: HTMLCanvasElement, { calm, small, on, done }:
       look.copy(wantLook)
     } else {
       wantEye.copy(eye)
-      wantLook.set(state.aimNow * 0.7, portrait ? 0.2 : 0.35, -9)
+      wantLook.set(state.aimNow * 0.7, portrait ? -1.3 : -0.25, -9)
       if (b?.result?.way === 'hit' || b?.result?.way === 'roof') wantLook.lerp(ball.position, 0.62)
       camera.position.lerp(wantEye, camera.position.distanceTo(wantEye) > 1 ? 1 : clamp(dt * 6))
       look.lerp(wantLook, look.z > 0 ? 1 : clamp(dt * 5))
@@ -387,7 +399,7 @@ export function createNets(canvas: HTMLCanvasElement, { calm, small, on, done }:
   const easy = keepUp((share) => { sharp = Math.max(0.7, sharp * share); renderer.setPixelRatio(sharp) })
   // Everything is drawn once now, so that the first ball does not stutter while the card prepares it
   ball.visible = trail.visible = true
-  renderer.render(scene, camera)
+  await prepare(renderer, scene, camera)
   ball.visible = false
   const loop = (now: number) => {
     frame = requestAnimationFrame(loop)

@@ -4,6 +4,7 @@ import {
   Sprite, SpriteMaterial, SRGBColorSpace, TorusGeometry, Vector2, Vector3,
 } from 'three'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
+import { breathe } from '../lib/breathe'
 import { EMBER, dice } from './props'
 
 /** The ground in metres. The batter stands near z = 0 and looks towards -z. */
@@ -27,7 +28,7 @@ function sheet(width: number, height: number, draw: (c: CanvasRenderingContext2D
 }
 const metal = (color: string, roughness = 0.45) => new MeshStandardMaterial({ color, roughness, metalness: 0.7 })
 const plain = (color: string, roughness = 0.8) => new MeshStandardMaterial({ color, roughness })
-const boxAt = (w: number, h: number, d: number, x: number, y: number, z: number) => new BoxGeometry(w, h, d).translate(x, y, z)
+export const boxAt = (w: number, h: number, d: number, x: number, y: number, z: number) => new BoxGeometry(w, h, d).translate(x, y, z)
 
 /** A bar from one point to another. */
 export function bar(a: Vector3, b: Vector3, radius: number, sides = 10) {
@@ -36,10 +37,10 @@ export function bar(a: Vector3, b: Vector3, radius: number, sides = 10) {
   return new CylinderGeometry(radius, radius, way.length(), sides).applyMatrix4(new Matrix4().compose(a.clone().add(b).multiplyScalar(0.5), turn, new Vector3(1, 1, 1)))
 }
 
-export type Arena = ReturnType<typeof buildArena>
+export type Arena = Awaited<ReturnType<typeof buildArena>>
 
 /** `blades` is how many tufts of real grass stand near the batter. */
-export function buildArena({ blades, shadows }: { blades: number; shadows: boolean }) {
+export async function buildArena({ blades, shadows }: { blades: number; shadows: boolean }) {
   const scene = new Scene()
   const random = dice(21)
   scene.fog = new Fog('#060917', 30, 130)
@@ -68,7 +69,7 @@ export function buildArena({ blades, shadows }: { blades: number; shadows: boole
   const grass = sheet(1024, 1024, (c) => {
     c.fillStyle = '#1f4a22'
     c.fillRect(0, 0, 1024, 1024)
-    for (let i = 0; i < 42000; i++) {
+    for (let i = 0; i < 22000; i++) {
       const [x, y] = [random() * 1024, random() * 1024]
       const g = 44 + random() * 78
       c.strokeStyle = `rgb(${g * 0.5 + random() * 22} ${g} ${g * 0.36} / .55)`
@@ -89,20 +90,22 @@ export function buildArena({ blades, shadows }: { blades: number; shadows: boole
   turf.onBeforeCompile = (shader) => {
     shader.uniforms.mown = { value: mown }
     shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nvarying vec2 whole;').replace('#include <uv_vertex>', '#include <uv_vertex>\nwhole = uv;')
-    shader.fragmentShader = shader.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec2 whole; uniform sampler2D mown;').replace('#include <map_fragment>', '#include <map_fragment>\ndiffuseColor.rgb *= texture2D(mown, whole).rgb;')
+    shader.fragmentShader = shader.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec2 whole; uniform sampler2D mown;').replace('#include <map_fragment>', '#include <map_fragment>\ndiffuseColor.rgb *= mix(vec3(.8), texture2D(mown, whole).rgb, .7) * vec3(.92, .9, .8);')
   }
   const floor = new Mesh(new PlaneGeometry(GROUND.half * 2, DEEP).rotateX(-Math.PI / 2).translate(0, 0, MIDDLE), turf)
   floor.receiveShadow = shadows
   const outside = new Mesh(new PlaneGeometry(260, 260).rotateX(-Math.PI / 2).translate(0, -0.04, 0), plain('#0b1016', 1))
   scene.add(floor, outside)
 
+  await breathe()
+
   // The pitch: a rolled strip, scuffed on a length, with painted creases
   const strip = sheet(512, 2048, (c) => {
-    c.fillStyle = '#8f7146'
+    c.fillStyle = '#6d5b41'
     c.fillRect(0, 0, 512, 2048)
-    for (let i = 0; i < 26000; i++) {
+    for (let i = 0; i < 12000; i++) {
       const v = random()
-      c.fillStyle = v < 0.5 ? `rgb(70 48 24 / ${0.05 + random() * 0.12})` : `rgb(236 208 160 / ${0.04 + random() * 0.1})`
+      c.fillStyle = v < 0.5 ? `rgb(70 48 24 / ${0.05 + random() * 0.12})` : `rgb(206 186 150 / ${0.03 + random() * 0.07})`
       c.beginPath()
       c.ellipse(random() * 512, random() * 2048, 0.6 + random() * 2.6, 0.8 + random() * 6, 0, 0, 7)
       c.fill()
@@ -119,9 +122,9 @@ export function buildArena({ blades, shadows }: { blades: number; shadows: boole
       c.fillRect(0, y - 40, 512, 80)
       c.restore()
     }
-    c.strokeStyle = 'rgb(48 32 16 / .35)'
+    c.strokeStyle = 'rgb(40 30 20 / .22)'
     c.lineWidth = 1
-    for (let i = 0; i < 46; i++) {
+    for (let i = 0; i < 14; i++) {
       let [x, y] = [random() * 512, random() * 2048]
       c.beginPath()
       c.moveTo(x, y)
@@ -141,6 +144,8 @@ export function buildArena({ blades, shadows }: { blades: number; shadows: boole
     for (const x of [-1.32, 1.32]) line(0.055, 2.4, x, end + way * 0.35)
   }
   scene.add(new Mesh(mergeGeometries(lines), chalk))
+
+  await breathe()
 
   // The cage
   const posts: BufferGeometry[] = []
@@ -187,6 +192,8 @@ export function buildArena({ blades, shadows }: { blades: number; shadows: boole
   nets.renderOrder = 3
   scene.add(nets)
 
+  await breathe()
+
   // Padding along the foot of the net
   const pads = sheet(2048, 128, (c) => {
     c.fillStyle = '#10131f'
@@ -210,6 +217,8 @@ export function buildArena({ blades, shadows }: { blades: number; shadows: boole
     board(GROUND.half * 2, (g) => g.translate(0, 0.53, GROUND.back + 0.07)),
   ]), new MeshStandardMaterial({ map: pads, roughness: 0.62 }))
   scene.add(boards)
+
+  await breathe()
 
   // Floodlight towers
   const glow = sheet(256, 256, (c) => {
@@ -264,7 +273,7 @@ export function buildArena({ blades, shadows }: { blades: number; shadows: boole
     const light = new SpotLight('#f1f4ff', 0, 70, 0.72, 0.75, 1.35)
     light.position.copy(head.position)
     light.target.position.set(side * -1, 0, index < 2 ? -13 : -8)
-    if (shadows && index >= 2) {
+    if (shadows && index === 3) {
       light.castShadow = true
       light.shadow.mapSize.set(2048, 2048)
       light.shadow.camera.near = 6
@@ -282,6 +291,8 @@ export function buildArena({ blades, shadows }: { blades: number; shadows: boole
     } }
   })
 
+  await breathe()
+
   // The dugout, with a strip of ember light under its roof
   const dugout = new Group()
   dugout.position.set(-GROUND.half - 2.1, 0, -10.5)
@@ -298,6 +309,8 @@ export function buildArena({ blades, shadows }: { blades: number; shadows: boole
   bench.target.position.set(0, 0, -0.5)
   dugout.add(bench, bench.target)
   scene.add(dugout)
+
+  await breathe()
 
   // Roofs and windows of the town behind
   const town: BufferGeometry[] = []
@@ -322,6 +335,7 @@ export function buildArena({ blades, shadows }: { blades: number; shadows: boole
 
   // Standing grass, only where the eye is close
   if (blades) {
+    await breathe()
     const blade = new BufferGeometry()
     blade.setAttribute('position', new BufferAttribute(new Float32Array([-0.004, 0, 0, 0.004, 0, 0, 0.003, 0.017, 0.004, -0.003, 0.017, 0.004, 0.001, 0.034, 0.014]), 3))
     blade.setAttribute('normal', new BufferAttribute(new Float32Array(Array.from({ length: 5 }, () => [0, 1, 0]).flat()), 3))
@@ -329,12 +343,14 @@ export function buildArena({ blades, shadows }: { blades: number; shadows: boole
     blade.setIndex([0, 1, 2, 0, 2, 3, 3, 2, 4, 2, 1, 0, 3, 2, 0, 4, 2, 3])
     const lawn = new InstancedMesh(blade, new MeshLambertMaterial({ color: '#fff' }), blades)
     const tint = new Color()
+    const [where, size, up, turned] = [new Vector3(), new Vector3(), new Vector3(0, 1, 0), new Quaternion()]
     for (let i = 0; i < blades; i++) {
+      if (i % 2500 === 2499) await breathe()
       const z = 0.4 - random() ** 1.8 * 11
       const x = (random() < 0.5 ? -1 : 1) * (1.5 + random() ** 1.5 * 4.6)
-      at.compose(new Vector3(x, 0, z), new Quaternion().setFromAxisAngle(new Vector3(0, 1, 0), random() * 7), new Vector3(1 + random(), 0.7 + random() * 0.9, 1 + random()))
+      at.compose(where.set(x, 0, z), turned.setFromAxisAngle(up, random() * 7), size.set(1.3 + random() * 1.3, 0.7 + random() * 0.9, 1 + random()))
       lawn.setMatrixAt(i, at)
-      lawn.setColorAt(i, tint.setHSL(0.29 + random() * 0.05, 0.4 + random() * 0.15, 0.05 + random() * 0.07))
+      lawn.setColorAt(i, tint.setHSL(0.29 + random() * 0.05, 0.42 + random() * 0.12, 0.03 + random() * 0.035))
     }
     lawn.receiveShadow = shadows
     scene.add(lawn)

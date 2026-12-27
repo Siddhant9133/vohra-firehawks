@@ -33,11 +33,13 @@ function sheet(width: number, height: number, draw: (c: CanvasRenderingContext2D
   return texture
 }
 
-/** A match ball of radius 1: lacquered leather, a raised seam with six rows of stitches, foil lettering. */
-export function makeBall() {
+/** A match ball of radius 1: lacquered leather, a raised seam with six rows of stitches, foil lettering. `detail` is 1 for a close look. */
+export function makeBall(detail = 1) {
+  const [W, H] = [Math.round(2048 * detail), Math.round(1024 * detail)]
   const ball = new Group()
   const random = dice(7)
-  const leather = sheet(2048, 1024, (c) => {
+  const leather = sheet(W, H, (c) => {
+    c.scale(detail, detail)
     c.fillStyle = '#8d1410'
     c.fillRect(0, 0, 2048, 1024)
     for (let i = 0; i < 900; i++) {
@@ -60,14 +62,15 @@ export function makeBall() {
       c.fillText('V O H R A', x, 254)
     }
   }, true)
-  const grain = sheet(2048, 1024, (c) => {
+  const grain = sheet(W, H, (c) => {
+    c.scale(detail, detail)
     c.fillStyle = '#808080'
     c.fillRect(0, 0, 2048, 1024)
-    for (let i = 0; i < 52000; i++) {
+    for (let i = 0; i < 15000 * detail; i++) {
       const v = random() < 0.5 ? 0 : 255
-      c.fillStyle = `rgb(${v} ${v} ${v} / ${0.03 + random() * 0.08})`
+      c.fillStyle = `rgb(${v} ${v} ${v} / ${0.05 + random() * 0.11})`
       c.beginPath()
-      c.ellipse(random() * 2048, random() * 1024, 1.5 + random() * 4, 1 + random() * 2.5, random() * 3, 0, 7)
+      c.ellipse(random() * 2048, random() * 1024, 2 + random() * 6, 1.5 + random() * 3.5, random() * 3, 0, 7)
       c.fill()
     }
     // Scuffs from hard surfaces
@@ -88,7 +91,7 @@ export function makeBall() {
     for (const x of [0, 1024, 2048]) { c.beginPath(); c.moveTo(x, 0); c.lineTo(x, 512); c.stroke() }
     for (const x of [512, 1536]) { c.beginPath(); c.moveTo(x, 512); c.lineTo(x, 1024); c.stroke() }
   }, false)
-  const skin = new SphereGeometry(1, 192, 128)
+  const skin = new SphereGeometry(1, Math.round(32 + 128 * detail), Math.round(24 + 72 * detail))
   const at = skin.attributes.position as BufferAttribute
   for (let i = 0; i < at.count; i++) {
     const y = at.getY(i)
@@ -101,13 +104,13 @@ export function makeBall() {
   const threads: BufferGeometry[] = []
   const rows = [-0.088, -0.056, -0.022, 0.022, 0.056, 0.088]
   rows.forEach((y, row) => {
-    const count = 84
+    const count = detail < 0.5 ? 42 : 84
     for (let i = 0; i < count; i++) {
       const angle = ((i + (row % 2) * 0.5) / count) * Math.PI * 2
       const radius = Math.sqrt(1 - y * y) * 1.021
       const slant = (row % 2 ? 1 : -1) * 0.42
       const turn = new Quaternion().setFromEuler(new Euler(0, -angle, 0)).multiply(new Quaternion().setFromEuler(new Euler(Math.PI / 2 + slant, 0, 0)))
-      threads.push(place(new CapsuleGeometry(0.0095, 0.036, 3, 7), Math.cos(angle) * radius, y, Math.sin(angle) * radius, turn))
+      threads.push(place(new CapsuleGeometry(0.0095, 0.036, detail < 0.5 ? 1 : 2, detail < 0.5 ? 4 : 6), Math.cos(angle) * radius, y, Math.sin(angle) * radius, turn))
     }
   })
   ball.add(new Mesh(mergeGeometries(threads), new MeshPhysicalMaterial({ color: '#efe3cb', roughness: 0.8 })))
@@ -135,18 +138,19 @@ function tooth(coarse: boolean) {
 /** Puts the parts that the worker made together: a controller about 3.3 wide, face up along z. */
 export function makePad(parts: PadPart[]) {
   const lit = (color: string, power: number) => new MeshPhysicalMaterial({ color: '#000', emissive: new Color(color), emissiveIntensity: power, roughness: 0.4 })
+  const mark = (color: string) => new MeshPhysicalMaterial({ color, roughness: 0.35, clearcoat: 0.6 })
   const [fine, coarse] = [tooth(false), tooth(true)]
   const surfaces: Record<Surface, MeshPhysicalMaterial> = {
-    shell: new MeshPhysicalMaterial({ color: '#d4d5da', roughness: 0.46, bumpMap: fine, bumpScale: 0.35, sheen: 0.2, sheenRoughness: 0.6, sheenColor: new Color('#ffffff'), vertexColors: true }),
-    touch: new MeshPhysicalMaterial({ color: '#d9dade', roughness: 0.38, bumpMap: fine, bumpScale: 0.12 }),
-    dark: new MeshPhysicalMaterial({ color: '#101116', roughness: 0.5, bumpMap: fine, bumpScale: 0.3, clearcoat: 0.12, clearcoatRoughness: 0.4, vertexColors: true }),
+    shell: new MeshPhysicalMaterial({ color: '#cfd0d6', roughness: 0.5, bumpMap: fine, bumpScale: 0.22, vertexColors: true }),
+    touch: new MeshPhysicalMaterial({ color: '#d6d7dc', roughness: 0.4, bumpMap: fine, bumpScale: 0.1 }),
+    dark: new MeshPhysicalMaterial({ color: '#0d0e12', roughness: 0.56, bumpMap: fine, bumpScale: 0.2, clearcoat: 0.08, clearcoatRoughness: 0.5, vertexColors: true }),
     rubber: new MeshPhysicalMaterial({ color: '#17181c', roughness: 0.78, bumpMap: coarse, bumpScale: 0.5 }),
-    key: new MeshPhysicalMaterial({ color: '#2a2c33', roughness: 0.16, clearcoat: 1, clearcoatRoughness: 0.05, ior: 1.6 }),
-    arrow: new MeshPhysicalMaterial({ color: '#24262c', roughness: 0.3, clearcoat: 0.6, clearcoatRoughness: 0.18 }),
+    key: new MeshPhysicalMaterial({ color: '#b9bcc6', roughness: 0.22, clearcoat: 1, clearcoatRoughness: 0.08 }),
+    arrow: new MeshPhysicalMaterial({ color: '#b9bcc6', roughness: 0.3, clearcoat: 0.7, clearcoatRoughness: 0.15 }),
     well: new MeshPhysicalMaterial({ color: '#040405', roughness: 0.9 }),
-    ink: new MeshPhysicalMaterial({ color: '#9a9ca6', roughness: 0.5 }),
+    ink: new MeshPhysicalMaterial({ color: '#5a5d68', roughness: 0.5 }),
     glow: lit(PULSE, 6),
-    ink0: lit('#5fe0b0', 0.75), ink1: lit('#ff6a5c', 0.75), ink2: lit('#8fa8ff', 0.75), ink3: lit('#f49ad8', 0.75),
+    ink0: mark('#17875f'), ink1: mark('#c93526'), ink2: mark('#2f52c9'), ink3: mark('#b23c8e'),
   }
   const pad = new Group()
   for (const { surface, name, position, normal, index, at, shade } of parts) {

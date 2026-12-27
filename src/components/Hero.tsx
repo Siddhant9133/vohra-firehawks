@@ -52,11 +52,15 @@ export function Hero({ booking }: { booking: BookingState }) {
     const leave = () => glass.current?.point(0, 0, false)
     // The page is readable before the 3D code arrives, and stays so without WebGL
     void Promise.all([import('../scene/glass'), document.fonts.load("500 90px 'Archivo Variable'"), document.fonts.load("800 62px 'Archivo Variable'")])
-      .then(([{ createGlass }]) => {
+      .then(async ([{ createGlass }]) => {
         if (gone) return
-        glass.current = createGlass(element, pane, { turf, lounge }, calm)
+        const made = await createGlass(element, pane, { turf, lounge }, calm)
+        if (gone) return made.dispose()
+        glass.current = made
         glass.current.resize()
         glass.current.setRealm(wanted.current)
+        await glass.current.warm()
+        if (gone) return
         size.observe(element)
         size.observe(pane)
         sight.observe(element)

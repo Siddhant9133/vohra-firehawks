@@ -3,13 +3,15 @@ import {
   MeshPhysicalMaterial, PMREMGenerator, PerspectiveCamera, PointLight, Raycaster, Scene, ShaderMaterial, ShapeGeometry, Texture, Vector2, Vector3, WebGLRenderer,
   type BufferAttribute, type Object3D,
 } from 'three'
+import { breathe, prepare } from '../lib/breathe'
+import { keepUp } from './studio'
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js'
 import { loadPad } from './loadPad'
 import { EMBER, PULSE, makeBall, makePad } from './props'
 import { cracks, inset, outline, shatter, type Point } from './shards'
 
 export type Realm = 'turf' | 'lounge'
-export type Glass = ReturnType<typeof createGlass>
+export type Glass = Awaited<ReturnType<typeof createGlass>>
 
 /** One world unit is one CSS pixel. */
 const EDGE = 2.4
@@ -18,7 +20,7 @@ const homes = { wide: [0.715, 0.46], tall: [0.5, 0.655] } as const
 
 type Shard = {
   group: Group; glass: Mesh<BufferGeometry, MeshPhysicalMaterial[]>; face: MeshPhysicalMaterial; print: Mesh<BufferGeometry, ShaderMaterial>
-  x: number; y: number; lift: number; liftV: number; rx: number; rxV: number; ry: number; ryV: number; warm: number
+  x: number; y: number; lift: number; liftV: number; rx: number; rxV: number; ry: number; ryV: number; warm: number; r: number
 }
 
 const vertexShader = `
@@ -44,13 +46,15 @@ const fragmentShader = `
     gl_FragColor = vec4(mix(picture * seen, word.rgb, word.a) / max(alpha, .001), alpha);
   }`
 
-export function createGlass(canvas: HTMLCanvasElement, panel: HTMLElement, pictures: Record<Realm, string>, calm: boolean) {
+export async function createGlass(canvas: HTMLCanvasElement, panel: HTMLElement, pictures: Record<Realm, string>, calm: boolean) {
   const renderer = new WebGLRenderer({ canvas, antialias: true, alpha: true })
   renderer.toneMapping = ACESFilmicToneMapping
+  await breathe()
   const scene = new Scene()
   const generator = new PMREMGenerator(renderer)
   const room = generator.fromScene(new RoomEnvironment(), 0.03)
   generator.dispose()
+  await breathe()
   scene.environment = room.texture
   scene.environmentIntensity = 0.42
   const camera = new PerspectiveCamera(30, 1, 10, 20000)
@@ -94,7 +98,7 @@ export function createGlass(canvas: HTMLCanvasElement, panel: HTMLElement, pictu
     const group = new Group()
     group.add(glass, print)
     root.add(group)
-    return { group, glass, face: material, print, x: 0, y: 0, lift: 0, liftV: 0, rx: 0, rxV: 0, ry: 0, ryV: 0, warm: 0 }
+    return { group, glass, face: material, print, x: 0, y: 0, lift: 0, liftV: 0, rx: 0, rxV: 0, ry: 0, ryV: 0, warm: 0, r: 100 }
   }
   const shards: Shard[] = []
 
@@ -107,10 +111,10 @@ export function createGlass(canvas: HTMLCanvasElement, panel: HTMLElement, pictu
   let gapV = 0
   let size = 100
 
-  function build(time: number) {
-    // The ends of the cracks wander a little, like light under water
-    const sway = lines.map((line, i) => ({ angle: line.angle + (calm ? 0 : Math.sin(time * 0.35 + i * 1.7) * 2.2), ring: line.ring && line.ring * (1 + (calm ? 0 : Math.sin(time * 0.28 + i) * 0.07)) }))
-    const pieces = shatter(width, height, [impact.x * width, impact.y * height], sway, size * 1.02).filter((piece) => piece.length > 2).map((piece) => inset(piece, Math.max(0.4, gap / 2)))
+  const open = () => Math.max(6, Math.min(12, width * 0.0065))
+  /** Cuts the pane with its cracks fully open. While they open or close, each shard only grows or shrinks. */
+  function build() {
+    const pieces = shatter(width, height, [impact.x * width, impact.y * height], lines, size * 1.02).filter((piece) => piece.length > 2).map((piece) => inset(piece, open() / 2))
     const radius = Math.max(7, Math.min(20, width * 0.011))
     pieces.forEach((piece, i) => {
       const shard = (shards[i] ??= makeShard(i))
@@ -119,6 +123,7 @@ export function createGlass(canvas: HTMLCanvasElement, panel: HTMLElement, pictu
       if (inner.length < 3) return
       const cx = inner.reduce((sum, p) => sum + p[0], 0) / inner.length
       const cy = inner.reduce((sum, p) => sum + p[1], 0) / inner.length
+      shard.r = Math.max(20, inner.reduce((sum, p) => sum + Math.hypot(p[0] - cx, p[1] - cy), 0) / inner.length)
       shard.x = left + cx - viewW / 2
       shard.y = viewH / 2 - top - cy
       shard.glass.geometry.dispose()
@@ -165,19 +170,29 @@ export function createGlass(canvas: HTMLCanvasElement, panel: HTMLElement, pictu
   /* ---------- What broke it ---------- */
   const thrown = new Group()
   root.add(thrown)
-  const ball = makeBall()
+  await breathe()
+  const ball = makeBall(0.7)
+  await breathe()
   const holder: Record<Realm, Group> = { turf: new Group(), lounge: new Group() }
   holder.turf.add(ball)
   thrown.add(holder.turf, holder.lounge)
   holder.lounge.visible = false
-  void loadPad().then((parts) => {
+  let gone = false
+  let fetched = false
+  /** The controller is only fetched when somebody asks for the lounge, or when the page has long been quiet. */
+  let padReady: Promise<void> = Promise.resolve()
+  const fetchPad = () => { if (fetched || gone) return; fetched = true; padReady = loadPad().then((parts) => {
+    if (gone) return
     const pad = makePad(parts)
     pad.scale.setScalar(0.92)
     holder.lounge.add(pad)
-    if (calm) draw()
-  }).catch(() => {})
+    if (calm) return draw()
+    return prepare(renderer, scene, camera)
+  }).catch(() => {}) }
+  const later = setTimeout(fetchPad, 1500)
 
   let realm: Realm = 'turf'
+  let asked: Realm = 'turf'
   let time = 0
   let flight = 0 // 0 is at rest in the glass, otherwise the share of the way that is left
   let next: { at: { x: number; y: number }; realm: Realm } | null = null
@@ -204,7 +219,7 @@ export function createGlass(canvas: HTMLCanvasElement, panel: HTMLElement, pictu
     next = null
     flight = 0
     gapV = 260
-    build(time)
+    build()
     for (const shard of shards) {
       const dx = shard.x - (left + impact.x * width - viewW / 2)
       const dy = shard.y - (viewH / 2 - top - impact.y * height)
@@ -220,7 +235,6 @@ export function createGlass(canvas: HTMLCanvasElement, panel: HTMLElement, pictu
     return [value + v * dt, v]
   }
 
-  let built = -1
   function step(dt: number) {
     time += dt
     const soft = 1 - Math.exp(-dt / 0.3)
@@ -238,8 +252,7 @@ export function createGlass(canvas: HTMLCanvasElement, panel: HTMLElement, pictu
     glow.uTint.value.copy(tints.turf).lerp(tints.lounge, shared.realm.value)
 
     // The old cracks close while the ball is on its way
-    ;[gap, gapV] = next ? [Math.max(0.8, gap - gap * dt * 9), 0] : spring(gap, gapV, Math.max(6, Math.min(12, width * 0.0065)), dt, 120, 15)
-    if (time - built > 1 / 40) { build(time); built = time }
+    ;[gap, gapV] = next ? [Math.max(0.8, gap - gap * dt * 9), 0] : spring(gap, gapV, open(), dt, 120, 15)
 
     root.updateMatrixWorld()
     let under = -1
@@ -268,6 +281,8 @@ export function createGlass(canvas: HTMLCanvasElement, panel: HTMLElement, pictu
       shard.face.envMapIntensity = 0.045 + shard.warm * 0.12
       shard.group.position.set(shard.x, shard.y, shard.lift)
       shard.group.rotation.set(shard.rx, shard.ry, 0)
+      const grown = 1 + (open() - gap) / 2 / shard.r
+      shard.group.scale.set(grown, grown, 1)
     })
 
     if (next) { flight -= dt / 0.46; if (flight <= 0) land() }
@@ -291,7 +306,9 @@ export function createGlass(canvas: HTMLCanvasElement, panel: HTMLElement, pictu
     rim.intensity = size ** 1.4 * 14
   }
 
-  function draw() { renderer.render(scene, camera); place() }
+  // Drawing before the graphics card is ready would hold up the whole page
+  let warm = calm
+  function draw() { if (!warm) return; renderer.render(scene, camera); place() }
 
   /** Lays the words and buttons of the page on the tilted pane, so they can be read, selected and pressed. */
   function place() {
@@ -333,9 +350,12 @@ export function createGlass(canvas: HTMLCanvasElement, panel: HTMLElement, pictu
 
   let frame = 0
   let last = 0
+  let sharp = Math.min(devicePixelRatio, 1.6)
+  const easy = keepUp((share) => { sharp = Math.max(0.8, sharp * share); renderer.setPixelRatio(sharp) })
   function loop(now: number) {
     frame = requestAnimationFrame(loop)
     const dt = Math.min(0.033, (now - last) / 1000)
+    easy(now - last)
     last = now
     if (dt <= 0) return
     step(dt)
@@ -366,13 +386,13 @@ export function createGlass(canvas: HTMLCanvasElement, panel: HTMLElement, pictu
       camera.near = away / 20
       camera.far = away * 10
       camera.updateProjectionMatrix()
-      renderer.setPixelRatio(Math.min(devicePixelRatio, viewW < 700 ? 1.75 : 2))
+      renderer.setPixelRatio(sharp)
       renderer.setSize(viewW, viewH, false)
       fit(shared.turf.value, shared.fitTurf.value)
       fit(shared.lounge.value, shared.fitLounge.value)
       print()
-      if (calm) { gap = 9; shared.shown.value = 1; build(0); shards.forEach((s) => s.group.position.set(s.x, s.y, 0)); pose() }
-      else build(time)
+      if (calm) { gap = 9; shared.shown.value = 1; build(); shards.forEach((s) => s.group.position.set(s.x, s.y, 0)); pose() }
+      else build()
       draw()
     },
     /** Prints the words again after the page changed them. */
@@ -386,6 +406,8 @@ export function createGlass(canvas: HTMLCanvasElement, panel: HTMLElement, pictu
       bowl({ x: MathUtils.clamp((x - left) / width, inX, 1 - inX), y: MathUtils.clamp((y - top) / height, inY, 1 - inY) }, realm)
     },
     setRealm(to: Realm) {
+      asked = to
+      if (to === 'lounge') fetchPad()
       if (to === (next?.realm ?? realm)) return
       const home = portrait ? homes.tall : homes.wide
       if (calm) {
@@ -397,12 +419,20 @@ export function createGlass(canvas: HTMLCanvasElement, panel: HTMLElement, pictu
         draw()
         return
       }
-      if (next) land()
-      bowl({ x: home[0], y: home[1] }, to)
+      // Nothing flies before there is something to throw
+      void (to === 'lounge' ? padReady : Promise.resolve()).then(() => {
+        if (gone || asked !== to || to === (next?.realm ?? realm)) return
+        if (next) land()
+        bowl({ x: home[0], y: home[1] }, to)
+      })
     },
+    /** Prepares everything for the graphics card in small steps, so that the first frame is not felt. */
+    async warm() { await prepare(renderer, scene, camera); warm = true; draw() },
     start() { if (!frame && !calm) { last = performance.now(); frame = requestAnimationFrame(loop) } },
     stop() { cancelAnimationFrame(frame); frame = 0 },
     dispose() {
+      gone = true
+      clearTimeout(later)
       cancelAnimationFrame(frame)
       frame = 0
       scene.traverse((object: Object3D) => {

@@ -9,13 +9,11 @@ export function Nets() {
   const [level, setLevel] = useState(0)
   const [score, setScore] = useState<Score>(fresh)
   const [last, setLast] = useState<(Result & { off: number }) | null>(null)
-  const [shot, setShot] = useState<Shot>('ground')
   const [speed, setSpeed] = useState(0)
   const [quiet, setQuiet] = useState(false)
   const canvas = useRef<HTMLCanvasElement>(null)
   const sound = useRef<Sound | null>(null)
-  const live = useRef({ score: fresh as Score, level: 0, shot: 'ground' as Shot, open: 2, inView: false, timer: 0 })
-  live.current.shot = shot
+  const live = useRef({ score: fresh as Score, level: 0, open: 2, inView: false, timer: 0 })
 
   const bowl = useCallback((first: boolean) => {
     const { level, open } = live.current
@@ -113,11 +111,12 @@ export function Nets() {
   return (
     <section id="nets" className="nets" aria-labelledby="nets-title">
       <div className="nets-stage" data-playing={playing || undefined}
+        onContextMenu={(event) => playing && event.preventDefault()}
         onPointerMove={(event) => event.pointerType === 'mouse' && aimAt(event)}
         onPointerDown={(event) => {
           if (!playing || (event.target as Element).closest('button')) return
           aimAt(event)
-          stage.current?.swing(live.current.shot)
+          stage.current?.swing(event.button === 2 ? 'loft' : 'ground')
         }}>
         <canvas ref={canvas} data-live={ready || undefined} aria-hidden="true" />
 
@@ -131,14 +130,11 @@ export function Nets() {
         {playing && (
           <>
             <p key={balls.length} className="call" data-kind={last?.ball === 'W' ? 'out' : last?.ball === 6 || last?.ball === 4 ? 'big' : undefined} aria-live="polite">
-              {last ? <><b>{last.ball === 'W' ? 'Out' : last.ball === 0 ? 'Dot' : last.ball}</b><span>{last.call}</span></> : <span>Aim at the lit gap. Swing when the rings meet.</span>}
+              {last ? <><b>{last.ball === 'W' ? 'Out' : last.ball === 0 ? 'Dot' : last.ball}</b><span>{last.call}</span></> : <span>Tap where the light is, just as the rings meet.</span>}
             </p>
             <div className="nets-keys">
-              <div className="switch" role="group" aria-label="Shot">
-                <button type="button" aria-pressed={shot === 'ground'} onClick={() => setShot('ground')}>Along the ground</button>
-                <button type="button" aria-pressed={shot === 'loft'} onClick={() => setShot('loft')}>Over the top</button>
-              </div>
-              <p>Click to swing. <kbd>Space</kbd> always goes over the top.</p>
+              <button type="button" className="six" onPointerDown={(event) => { event.preventDefault(); stage.current?.swing('loft') }} onClick={(event) => { if (event.detail === 0) stage.current?.swing('loft') }}>Go for six</button>
+              <p><span className="for-touch">Tap the field to play it along the ground</span><span className="for-keys">Click the field to play it along the ground. <kbd>Space</kbd> goes for six.</span></p>
             </div>
           </>
         )}
@@ -160,7 +156,7 @@ export function Nets() {
             ) : (
               <>
                 <h2 id="nets-title">Get your eye in</h2>
-                <p>Six balls from the machine, two wickets in hand. Point where you want the ball to go, and swing when the rings meet. Find the lit gap and it runs away for four.</p>
+                <p>Six balls from the machine, two wickets in hand. Tap the lit gap as the rings meet, and it runs away for four. Feeling brave? Go for six.</p>
               </>
             )}
             <div className="nets-levels" role="group" aria-label="Level">

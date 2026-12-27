@@ -21,8 +21,8 @@ The owner password is `OWNER_PASSWORD` in `.env`. The server makes a random one 
 | Hours, prices, days ahead, cancelling rule | `shared/venue.ts` |
 | Phone, address, map link, Instagram | `src/content/site.ts` (`contact`) |
 | PlayStation setup: console, setups, price, hours | `src/content/site.ts` (`lounge`). Empty entries stay off the page |
-| Games on the lounge screen | `lounge.games` in the same file: `name`, `line`, and `film` (`football`, `city` or `quest`) |
-| What the turf has (nets, lights, dugout) | `src/content/site.ts` (`features`) |
+| Games on the lounge screen | `lounge.games` in the same file: `name`, `line`, and `film` (`football` and `city` can be played, `quest` is a film) |
+| What the turf has (nets, roof and lamps, turf, second lane) | `src/content/site.ts` (`features`) |
 | Questions and answers | `GoodToKnow` in `src/components/Sections.tsx` |
 | Pictures (now illustrations) | `src/assets` |
 | Full address of the share image | `og:image` in `index.html` |
@@ -33,10 +33,10 @@ Run `npm run build` and restart after a change.
 
 - The first screen is one pane of glass (`src/scene/glass.ts`), broken by a ball. `shards.ts` works out the cracks. The headline is normal page text; the scene prints it on the glass and lays the real text over it, so it can still be selected and read aloud.
 - The ball and the controller are built in code (`props.ts`, `pad.ts`). The controller is worked out in a web worker, so the page does not stall.
-- The turf tour (`tour.ts`, `arena.ts`) follows the scroll, and the floodlights come on along the way.
-- The PS lounge (`room.ts`) is an illustration, not a photo. The room was rendered once for its lamps and once for each half of the screen, so the film that is playing lights the room. The films are original scenes, not footage of the real games.
+- The turf tour (`tour.ts`) is a 3D model of the real hall, built from the photo in `src/assets/hall.webp`. It follows the scroll, and the lamps come on along the way. The photo itself is shown until the model is ready.
+- The PS lounge (`room.ts`) is an illustration, not a photo. The room was rendered once for its lamps and once for each half of the screen, so what is on the screen lights the room. Two small games run on it, `games/football.ts` and `games/drive.ts`, and the controller plays them: touch, mouse, arrow keys with space, or a real controller. They are original, not the real titles.
 - The nets game is `nets.ts`, with its rules in `src/lib/over.ts`. Mouse, touch, arrow keys with space, and a real controller all work.
-- 3D views are made when they come near, run only while they are on screen, and get coarser on a slow machine.
+- 3D views are made in small steps (`lib/breathe.ts`) when they come near, one at a time, run only while they are on screen, and get coarser on a slow machine.
 - Without WebGL, or with reduced motion switched on, the page stays readable and still.
 
 ## The owner page

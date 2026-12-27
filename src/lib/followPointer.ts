@@ -1,18 +1,17 @@
-/** Tells each pane of glass on screen where the pointer is, so that its light can follow. */
+/** Tells the pane of glass under the pointer where the pointer is, so that its light can follow. */
 export function followPointer() {
   if (!matchMedia('(hover: hover)').matches) return
   let frame = 0
-  let at = { x: 0, y: 0 }
+  let last: PointerEvent | null = null
   const move = (event: PointerEvent) => {
-    at = { x: event.clientX, y: event.clientY }
+    last = event
     frame ||= requestAnimationFrame(() => {
       frame = 0
-      for (const pane of document.querySelectorAll<HTMLElement>('.pane')) {
-        const box = pane.getBoundingClientRect()
-        if (box.bottom < -400 || box.top > innerHeight + 400) continue
-        pane.style.setProperty('--x', `${at.x - box.left}px`)
-        pane.style.setProperty('--y', `${at.y - box.top}px`)
-      }
+      const pane = (last?.target as Element | null)?.closest?.<HTMLElement>('.pane')
+      if (!pane || !last) return
+      const box = pane.getBoundingClientRect()
+      pane.style.setProperty('--x', `${last.clientX - box.left}px`)
+      pane.style.setProperty('--y', `${last.clientY - box.top}px`)
     })
   }
   addEventListener('pointermove', move, { passive: true })

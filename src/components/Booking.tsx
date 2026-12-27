@@ -140,8 +140,15 @@ export function Booking({ booking }: { booking: BookingState }) {
                   ))}
                 </div>
               )}
+              {ready && allHours.every((hour) => stateOf(date, hour) === 'past') && <p className="day-over">This day is over. Pick another one above.</p>}
               <p className="fine">{isWeekend(date) ? 'Weekend' : 'Weekday'} prices, per hour for the whole turf.</p>
             </div>
+            {hours.length > 0 && (
+              <div className="picked">
+                <p><b>{span(hours[0], hours.length)}</b><span>{dayName(date, dates)}, {rupees(totalOf(date, hours))}</span></p>
+                <button type="button" className="button" onClick={() => form.current?.scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' })}>Continue</button>
+              </div>
+            )}
 
             <form ref={form} className="slip pane" onSubmit={submit} onChange={() => Object.keys(errors).length && setErrors({})} noValidate>
               <div className="slip-top">
