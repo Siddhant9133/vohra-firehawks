@@ -3,13 +3,14 @@ import { createServer } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { after, before, test } from 'node:test'
 import { createApi } from '../server/api.ts'
+import { fileDb } from '../server/db.ts'
 import { openStore } from '../server/store.ts'
 import { addDays, clock, mobile, priceOf, startOf, todayAt } from '../shared/venue.ts'
 
 // Wednesday 6 January 2027, 10:30 in India
 let time = startOf('2027-01-06', 10) + 30 * 60_000
 const today = '2027-01-06'
-const store = openStore(':memory:')
+const store = await openStore(fileDb(':memory:'))
 const server = createServer(createApi({ store, password: 'test-only', now: () => time }))
 let base = ''
 let cookie = ''
@@ -35,7 +36,7 @@ test('dates, clock and prices', () => {
 })
 
 test('twenty teams ask for one slot at once: one gets it', async () => {
-  const wide = openStore(':memory:')
+  const wide = await openStore(fileDb(':memory:'))
   const results = await Promise.all(Array.from({ length: 20 }, async () => wide.book({ date: today, start: 19, hours: 1, name: 'A', phone: '9', team: '', format: 'x', players: 1, amount: 1 })))
   assert.equal(results.filter(Boolean).length, 1)
   const answers = await Promise.all(Array.from({ length: 5 }, (_, i) => post('/bookings', { ...good, phone: `987654321${i}` })))
@@ -47,7 +48,7 @@ test('twenty teams ask for one slot at once: one gets it', async () => {
 
 test('an overlap books nothing, not even the free hour', async () => {
   assert.equal((await post('/bookings', { ...good, hours: [20, 21] })).status, 409)
-  assert.ok(!store.takenHours(good.date).includes(21))
+  assert.ok(!(await store.taken(good.date, 1))[good.date].includes(21))
 })
 
 test('bad requests are refused', async () => {
@@ -72,7 +73,7 @@ test('a player finds and cancels a booking, and the slot is free again', async (
   assert.equal((await post('/bookings/find', { ref: body.ref, phone: '9000000002' })).status, 404)
   assert.equal((await post('/bookings/find', { ref: body.ref.toLowerCase(), phone: '9000000001' })).body.canCancel, true)
   assert.equal((await post('/bookings/cancel', { ref: body.ref, phone: '9000000001' })).body.status, 'cancelled')
-  assert.deepEqual(store.takenHours(date), [])
+  assert.deepEqual((await store.taken(date, 1))[date], [])
   const late = (await post('/bookings', { ...good, date: today, hours: [14], phone: '9000000001' })).body
   assert.equal((await post('/bookings/cancel', { ref: late.ref, phone: '9000000001' })).status, 409)
 })

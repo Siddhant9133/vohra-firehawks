@@ -1,24 +1,24 @@
-# One-click setup on render.com: New > Blueprint > this repository.
-# The disk keeps the bookings, and Render only gives disks to paid plans.
+# Free setup on render.com: New > Blueprint > this repository. See "Hosting for free" in README.md.
 services:
   - type: web
     name: vohra-firehawks
     runtime: node
     region: singapore
-    plan: starter
+    plan: free
     buildCommand: npm ci --include=dev && npm run build
     startCommand: npm start
     healthCheckPath: /
-    disk:
-      name: bookings
-      mountPath: /var/data
-      sizeGB: 1
     envVars:
       - key: NODE_VERSION
         value: "24"
-      - key: DATABASE
-        value: /var/data/bookings.db
       - key: TRUST_PROXY
         value: "1"
+      - key: IP_HEADER
+        value: cf-connecting-ip
+      # Render asks for these three. They are never kept in the code
       - key: OWNER_PASSWORD
-        sync: false # Render asks for it. It is never kept in the code
+        sync: false
+      - key: TURSO_DATABASE_URL
+        sync: false
+      - key: TURSO_AUTH_TOKEN
+        sync: false

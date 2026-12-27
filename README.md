@@ -52,14 +52,21 @@ Run `npm run build` and restart after a change.
 - Every hour of a day can be in the database once (`slots` has the primary key date + hour), so two teams cannot get the same slot, even when they press Book together.
 - Prices are worked out on the server. Payment is at the turf; the owner ticks bookings as paid.
 - The server sends no messages. The owner page looks for new bookings every 10 seconds, whatever day they are for, and rings if alerts are on. It has to be open for that.
-- Bookings hold names and phone numbers. They are in `data/bookings.db`: back this file up and keep it private.
+- Bookings hold names and phone numbers. They are in `data/bookings.db`, or in Turso when that is set: back them up and keep them private.
 
 ## GitHub Pages
 
 `.github/workflows/pages.yml` puts a showcase copy on GitHub Pages after every push. Pages cannot run the booking server, so that copy says "Online booking opens soon" and has no owner page. To build it here: `VITE_SHOWCASE=1 npx vite build`.
 
-## Hosting
+## Hosting for free: Render and Turso
 
-It needs a host that runs Node all the time and keeps files on a persistent disk (a VPS, or Render or Railway with a disk). Vercel and Netlify do not keep the database file. Set `OWNER_PASSWORD`, `DATABASE` (a path on the disk) and `TRUST_PROXY=1`, and serve it over HTTPS.
+Render's free plan runs the server but forgets its files, so the bookings go to a free Turso database (SQLite, online).
 
-`render.yaml` sets all of this up on Render: New > Blueprint, pick this repository, and type an owner password when asked.
+1. On turso.tech, make a database near Mumbai or Singapore. Copy its URL (`libsql://...`) and make a token that can read and write.
+2. On render.com: New > Blueprint, pick this repository, and fill in the URL, the token and an owner password of 12 characters or more.
+
+The server refuses to start there without them. It goes to sleep after 15 quiet minutes, and the next visitor waits about a minute. The owner stays signed in through that. To end the waiting, change the plan of the service on Render to a paid one; the bookings stay where they are.
+
+## Hosting with a disk
+
+Any host that runs Node all the time and keeps files works without Turso. Set `OWNER_PASSWORD`, `DATABASE` (a path on the disk) and `TRUST_PROXY=1`, and serve it over HTTPS.

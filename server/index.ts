@@ -3,6 +3,7 @@ import { createServer } from 'node:http'
 import { extname, resolve, sep } from 'node:path'
 import { createApi } from './api.ts'
 import { ownerPassword } from './config.ts'
+import { connect } from './db.ts'
 import { openStore } from './store.ts'
 
 const root = resolve('dist')
@@ -11,7 +12,7 @@ if (!existsSync(root)) {
   process.exit(1)
 }
 
-const api = createApi({ store: openStore(process.env.DATABASE || 'data/bookings.db'), password: ownerPassword(), trustProxy: process.env.TRUST_PROXY === '1' })
+const api = createApi({ store: await openStore(await connect()), password: ownerPassword(), trustProxy: process.env.TRUST_PROXY === '1', ipHeader: process.env.IP_HEADER })
 const port = Number(process.env.PORT) || 4173
 
 const types: Record<string, string> = {

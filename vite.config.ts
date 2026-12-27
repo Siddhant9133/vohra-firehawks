@@ -7,9 +7,10 @@ const bookingApi: Plugin = {
   apply: 'serve',
   async configureServer(server) {
     const { createApi } = await import('./server/api.ts')
+    const { connect } = await import('./server/db.ts')
     const { openStore } = await import('./server/store.ts')
     const { ownerPassword } = await import('./server/config.ts')
-    const api = createApi({ store: openStore(process.env.DATABASE || 'data/bookings.db'), password: ownerPassword() })
+    const api = createApi({ store: await openStore(await connect()), password: ownerPassword() })
     server.middlewares.use((req, res, next) => (req.url?.startsWith('/api/') ? void api(req, res) : next()))
   },
 }

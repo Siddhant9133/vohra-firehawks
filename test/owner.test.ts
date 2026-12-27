@@ -7,13 +7,14 @@ import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { after, before, test } from 'node:test'
 import { createApi } from '../server/api.ts'
+import { fileDb } from '../server/db.ts'
 import { openStore } from '../server/store.ts'
 import { startOf } from '../shared/venue.ts'
 
 // Wednesday 6 January 2027, 19:10 in India: a game that started at 7 PM is on
 const now = startOf('2027-01-06', 19) + 10 * 60_000
 const today = '2027-01-06'
-const store = openStore(':memory:')
+const store = await openStore(fileDb(':memory:'))
 const server = createServer(createApi({ store, password: 'test-only', now: () => now }))
 let base = ''
 let cookie = ''
@@ -79,7 +80,7 @@ test('revenue adds up by day, month and year, without cancelled games', async ()
   assert.equal((await send("/owner/revenue?year=1' OR 1")).status, 400)
 })
 
-test('a database from before keeps its bookings', () => {
+test('a database from before keeps its bookings', async () => {
   const folder = mkdtempSync(join(tmpdir(), 'vf-'))
   const file = join(folder, 'old.db')
   const old = new DatabaseSync(file)
@@ -88,8 +89,8 @@ test('a database from before keeps its bookings', () => {
     INSERT INTO bookings VALUES ('VF-OLD222','2027-01-01',9,1,'Old','9876543210','','x',2,1000,'confirmed',1,'2026-12-30')`)
   old.close()
   for (let i = 0; i < 2; i++) { // the second time the column is there already
-    const store = openStore(file)
-    assert.deepEqual([store.find('VF-OLD222')?.source, store.find('VF-OLD222')?.amount], ['online', 1000])
+    const store = await openStore(fileDb(file))
+    assert.deepEqual([(await store.find('VF-OLD222'))?.source, (await store.find('VF-OLD222'))?.amount], ['online', 1000])
     store.close()
   }
   rmSync(folder, { recursive: true })
