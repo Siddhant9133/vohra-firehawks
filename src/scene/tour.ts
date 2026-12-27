@@ -1,12 +1,12 @@
 import {
-  ACESFilmicToneMapping, AdditiveBlending, BufferAttribute, BufferGeometry, CanvasTexture, CatmullRomCurve3, Color, CylinderGeometry, DirectionalLight, DoubleSide, Fog, HemisphereLight,
-  MathUtils, Mesh, MeshBasicMaterial, MeshStandardMaterial, PCFShadowMap, PerspectiveCamera, PlaneGeometry, PointLight, Points,
-  RepeatWrapping, Scene, ShaderMaterial, SphereGeometry, Sprite, SpriteMaterial, SRGBColorSpace, TextureLoader, Vector3, WebGLRenderer, type Material,
+  ACESFilmicToneMapping, BufferAttribute, BufferGeometry, CanvasTexture, CatmullRomCurve3, Color, CylinderGeometry, DirectionalLight, DoubleSide, Fog, HemisphereLight,
+  MathUtils, Mesh, MeshBasicMaterial, MeshPhysicalMaterial, MeshStandardMaterial, PCFShadowMap, PerspectiveCamera, PlaneGeometry,
+  RepeatWrapping, Scene, ShaderMaterial, SphereGeometry, SRGBColorSpace, TextureLoader, Vector3, WebGLRenderer, type Material,
 } from 'three'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { breathe, prepare } from '../lib/breathe'
 import { bar, boxAt } from './arena'
-import { dice, makeBall } from './props'
+import { dice } from './props'
 import { keepUp, studio } from './studio'
 
 export type Tour = Awaited<ReturnType<typeof createTour>>
@@ -18,6 +18,10 @@ export type Tour = Awaited<ReturnType<typeof createTour>>
 const HALL = { lane: 1.55, top: 3.4, posts: [2.8, -1.85, -6.5, -11.15, -15.8], back: -19, front: 7, left: -6.6, right: 5.2, eave: 4.5, ridge: 6.3 } as const
 const LONG = HALL.front - HALL.back
 const MIDDLE = (HALL.front + HALL.back) / 2
+/** The middle of each lane, half the width of its mat, and where the stumps stand at either end. */
+const LANES = [-3.25, 0, 3.4]
+const MAT = 0.98
+const WICKETS = { near: -7.4, far: -16.9 } as const
 const roofAt = (x: number) => HALL.ridge - (HALL.ridge - HALL.eave) * Math.min(1.15, Math.abs(x + 0.7) / 5.9)
 
 function sheet(width: number, height: number, draw: (c: CanvasRenderingContext2D) => void, repeat: [number, number] = [1, 1], color = true) {
@@ -33,8 +37,8 @@ function sheet(width: number, height: number, draw: (c: CanvasRenderingContext2D
   return texture
 }
 
-/** A walk down the nets: `go(0…1)` moves the eye, the sun goes down on the way, and the lamps come on. */
-export async function createTour(canvas: HTMLCanvasElement, { small, calm, banner }: { small: boolean; calm: boolean; banner: string }) {
+/** A few steps into the nets, in soft evening light: `go(0…1)` moves the eye. */
+export async function createTour(canvas: HTMLCanvasElement, { calm, banner }: { calm: boolean; banner: string }) {
   const renderer = new WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' })
   renderer.toneMapping = ACESFilmicToneMapping
   renderer.toneMappingExposure = 1.15
@@ -44,10 +48,11 @@ export async function createTour(canvas: HTMLCanvasElement, { small, calm, banne
   renderer.shadowMap.autoUpdate = false
   const scene = new Scene()
   const random = dice(33)
-  const haze = new Fog('#6b5a2c', 9, 46)
+  const haze = new Fog('#b9793a', 12, 62)
   scene.fog = haze
-  const light = studio(renderer, [['#ffc873', 9, -7, 1.6, -2, 2, 5], ['#6fa8d8', 1.6, 0, 7, 0, 9, 9], ['#dff0ff', 2.2, 7, 2.5, -2, 1.5, 5]])
+  const light = studio(renderer, [['#ffd9a0', 3.2, -7, 2.5, -2, 2, 5], ['#c9c2b4', 1.5, 0, 7, 0, 9, 9], ['#ffe9cc', 2, 7, 2.5, -2, 1.5, 5]])
   scene.environment = light.texture
+  scene.environmentIntensity = 0.5
   await breathe()
 
   /* ---------- Surfaces ---------- */
@@ -73,16 +78,6 @@ export async function createTour(canvas: HTMLCanvasElement, { small, calm, banne
       c.fillRect(x, 0, 1, 4)
     }
   }, [1, 1], false)
-  const soil = sheet(512, 512, (c) => {
-    c.fillStyle = '#6d3f24'
-    c.fillRect(0, 0, 512, 512)
-    for (let i = 0; i < 3600; i++) {
-      c.fillStyle = `rgb(${random() < 0.5 ? '40 20 10' : '170 110 70'} / ${0.08 + random() * 0.22})`
-      c.beginPath()
-      c.ellipse(random() * 512, random() * 512, 1 + random() * 5, 1 + random() * 3, random() * 3, 0, 7)
-      c.fill()
-    }
-  }, [3, 9])
   const weave = sheet(256, 256, (c) => {
     c.clearRect(0, 0, 256, 256)
     c.lineCap = 'round'
@@ -110,7 +105,7 @@ export async function createTour(canvas: HTMLCanvasElement, { small, calm, banne
     return mesh
   }
 
-  /* ---------- Turf: a lighter mat down the lane, darker turf on either side, the seams between them ---------- */
+  /* ---------- Turf: three lanes, each with a lighter mat down the middle, darker turf on either side, and the seams between them ---------- */
   const mat = (x0: number, x1: number, tone: string, y = 0, z0: number = HALL.back, z1: number = HALL.front) => {
     const geometry = scaled(new PlaneGeometry(x1 - x0, z1 - z0, 6, 40), (x1 - x0) / 1.3, (z1 - z0) / 1.3).rotateX(-Math.PI / 2).translate((x0 + x1) / 2, y, (z0 + z1) / 2)
     const at = geometry.attributes.position
@@ -124,7 +119,8 @@ export async function createTour(canvas: HTMLCanvasElement, { small, calm, banne
     geometry.setAttribute('color', new BufferAttribute(shade, 3))
     return geometry
   }
-  const turf = new MeshStandardMaterial({ map: lawn, bumpMap: lawn, bumpScale: 6, roughness: 0.86, vertexColors: true, envMapIntensity: 0.35 })
+  // Hardly any shine: light at a low angle would wash the green out
+  const turf = new MeshPhysicalMaterial({ specularIntensity: 0.12, map: lawn, bumpMap: lawn, bumpScale: 6, roughness: 0.86, vertexColors: true, envMapIntensity: 0.35 })
   // Fibres that catch the light: noise at three sizes, each gone before it would shimmer in the distance
   turf.onBeforeCompile = (shader) => {
     shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nvarying vec2 ground;').replace('#include <begin_vertex>', '#include <begin_vertex>\nground = position.xz;')
@@ -137,14 +133,16 @@ export async function createTour(canvas: HTMLCanvasElement, { small, calm, banne
       float blades = (grain(ground * vec2(210., 120.)) - .5) * smoothstep(.009, .002, wide) + (grain(ground * vec2(62., 38.) + 9.) - .5) * smoothstep(.03, .006, wide) * .9 + (grain(ground * 9.) - .5) * .35;
       diffuseColor.rgb *= max(.12, 1. + blades * 1.25);`)
   }
-  add(mergeGeometries([
-    mat(-0.98, 0.98, '#a6d94e'), mat(-1.95, -0.98, '#74b83a'), mat(0.98, 1.72, '#6cab36'), mat(-4.9, -1.95, '#7db83a'), mat(HALL.left, -4.9, '#6cab36'),
-    mat(-0.95, 0.95, '#7c8a52', 0.008, -17.6, -13.4),
-  ]), turf, false, true)
-  add(new PlaneGeometry(HALL.right - 1.72, LONG).rotateX(-Math.PI / 2).translate((HALL.right + 1.72) / 2, -0.03, MIDDLE), new MeshStandardMaterial({ map: soil, bumpMap: soil, bumpScale: 6, roughness: 1 }), false, true)
-  const seams = [-1.95, -0.98, 0.98].map((x) => new PlaneGeometry(0.022, LONG).rotateX(-Math.PI / 2).translate(x, 0.004, MIDDLE))
-  add(mergeGeometries(seams), new MeshStandardMaterial({ color: '#1c2a10', roughness: 1 }))
-  add(boxAt(0.14, 0.1, LONG, 1.8, 0.0, MIDDLE), new MeshStandardMaterial({ color: '#8f8a7c', roughness: 0.95 }), false, true)
+  const edges = [HALL.left, ...LANES.flatMap((x) => [x - MAT, x + MAT]), HALL.right]
+  add(mergeGeometries(edges.slice(1).map((x, i) => mat(edges[i], x, i % 2 ? '#a6d94e' : '#6fb038'))), turf, false, true)
+  const flat = (width: number, length: number, x: number, y: number, z: number) => new PlaneGeometry(width, length).rotateX(-Math.PI / 2).translate(x, y, z)
+  add(mergeGeometries(edges.slice(1, -1).map((x) => flat(0.022, LONG, x, 0.004, MIDDLE))), new MeshStandardMaterial({ color: '#1c2a10', roughness: 1 }))
+  // Creases at both ends of every lane: one through the stumps, one 1.22 m in front of them, and the two short ones at the sides
+  const creases = LANES.flatMap((x) => ([[WICKETS.near, -1], [WICKETS.far, 1]] as const).flatMap(([z, ahead]) => [
+    flat(MAT * 2 - 0.1, 0.05, x, 0.008, z), flat(MAT * 2 - 0.1, 0.05, x, 0.008, z + ahead * 1.22),
+    ...[-1, 1].map((side) => flat(0.05, 1.22, x + side * (MAT - 0.15), 0.009, z + ahead * 0.61)),
+  ]))
+  add(mergeGeometries(creases), new MeshStandardMaterial({ color: '#f1f3e6', roughness: 0.9 }), false, true)
 
   await breathe()
 
@@ -190,14 +188,11 @@ export async function createTour(canvas: HTMLCanvasElement, { small, calm, banne
 
   /* ---------- Nets: hung loosely between the posts, moving a little ---------- */
   const breeze = { value: 0 }
-  const thump = { value: new Vector3(0, -50, 0) }
-  const swell = { value: 0 }
   const cord = new MeshStandardMaterial({ map: weave, transparent: true, side: DoubleSide, depthWrite: false, roughness: 0.8, color: '#7fd0b4', opacity: 0.86, envMapIntensity: 0.5 })
   cord.onBeforeCompile = (shader) => {
-    Object.assign(shader.uniforms, { breeze, thump, swell })
-    shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nuniform float breeze, swell; uniform vec3 thump;').replace('#include <begin_vertex>', `#include <begin_vertex>
-      transformed.x += sin(breeze * 1.1 + position.z * 1.4 + position.y * .8) * .022 * smoothstep(3.4, 1.2, position.y);
-      transformed.x += sign(thump.x) * exp(-dot(position - thump, position - thump) * 1.6) * swell;`)
+    shader.uniforms.breeze = breeze
+    shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nuniform float breeze;').replace('#include <begin_vertex>', `#include <begin_vertex>
+      transformed.x += sin(breeze * 1.1 + position.z * 1.4 + position.y * .8) * .022 * smoothstep(3.4, 1.2, position.y);`)
   }
   const MESH = 21
   const hang = (x: number, z0: number, z1: number, belly: number) => {
@@ -217,9 +212,7 @@ export async function createTour(canvas: HTMLCanvasElement, { small, calm, banne
   const curtains: BufferGeometry[] = []
   const ends = [...HALL.posts, HALL.back + 0.1]
   for (let i = 0; i < ends.length - 1; i++) {
-    curtains.push(hang(HALL.lane, ends[i], ends[i + 1], 0.22), hang(-4.95, ends[i], ends[i + 1], -0.2))
-    // The way in is on the left, where the net is pulled back and gathered at the post
-    if (i !== 0) curtains.push(hang(-HALL.lane, ends[i], ends[i + 1], -0.24))
+    curtains.push(hang(HALL.lane, ends[i], ends[i + 1], 0.22), hang(-HALL.lane, ends[i], ends[i + 1], -0.22), hang(-4.95, ends[i], ends[i + 1], -0.2))
   }
   const ceiling = (x0: number, x1: number) => {
     const g = new PlaneGeometry(x1 - x0, HALL.posts[0] - HALL.back, 14, 40).rotateX(Math.PI / 2)
@@ -236,27 +229,17 @@ export async function createTour(canvas: HTMLCanvasElement, { small, calm, banne
   curtains.push(ceiling(-HALL.lane, HALL.lane), ceiling(-4.95, -HALL.lane))
   const nets = add(mergeGeometries(curtains), cord)
   nets.renderOrder = 3
-  const gathered = new CylinderGeometry(0.1, 0.24, 2.3, 26, 26, true)
-  const fold = gathered.attributes.position
-  for (let i = 0; i < fold.count; i++) {
-    const [x, y, z] = [fold.getX(i), fold.getY(i), fold.getZ(i)]
-    const r = 1 + Math.sin(Math.atan2(z, x) * 7 + y * 3) * 0.26 - Math.exp(-(((y + 0.25) / 0.16) ** 2)) * 0.42
-    fold.setXYZ(i, x * r - HALL.lane + 0.02 + Math.sin(y * 2.1) * 0.03, y + 1.12, z * r + HALL.posts[2] + 0.1)
-  }
-  gathered.computeVertexNormals()
-  add(scaled(gathered, 22, 40), new MeshStandardMaterial({ map: weave, color: '#6fc4a8', alphaTest: 0.22, side: DoubleSide, roughness: 0.85 }), true)
   await breathe()
 
-  /* ---------- Stumps on spring bases, the banner, a few things left lying about ---------- */
+  /* ---------- Stumps on spring bases with the bails on, set for a game in every lane, and the banner ---------- */
   const yellow = new MeshStandardMaterial({ color: '#ffb414', roughness: 0.36, emissive: '#ff8a00', emissiveIntensity: 0.06 })
   const stump = (x: number, z: number) => [new CylinderGeometry(0.019, 0.019, 0.7, 18).translate(x, 0.4, z), new SphereGeometry(0.019, 14, 8).translate(x, 0.75, z), new CylinderGeometry(0.027, 0.03, 0.09, 18).translate(x, 0.09, z)]
-  const wicket = (x: number, z: number, n = 3) => [...(n === 1 ? [0] : [-0.095, 0, 0.095]).flatMap((dx) => stump(x + dx, z)), boxAt(0.32, 0.045, 0.1, x, 0.024, z), boxAt(0.09, 0.03, 0.16, x - 0.11, 0.016, z), boxAt(0.09, 0.03, 0.16, x + 0.11, 0.016, z)]
-  add(mergeGeometries([...wicket(0, -6, 1), ...wicket(0.02, -16.9), ...wicket(-3.3, -13.2)].map((g) => g.index ? g.toNonIndexed() : g)), yellow, true, true)
-  const lying: BufferGeometry[] = []
-  for (const [x, z, turn] of [[-2.15, -4.2, 0.9], [-2.0, -5.0, 0.35]] as const) lying.push(new CylinderGeometry(0.019, 0.019, 0.72, 14).rotateZ(Math.PI / 2).rotateY(turn).translate(x, 0.03, z))
-  add(mergeGeometries(lying), yellow, true)
-  const balls = [[-1.72, -5.5], [-1.2, -5.7], [0.62, -13.3], [0.3, -14.6], [-3.7, -8.2]].map(([x, z]) => new SphereGeometry(0.036, 20, 14).translate(x, 0.036, z))
-  add(mergeGeometries(balls), new MeshStandardMaterial({ color: '#e9e6dc', roughness: 0.55 }), true, true)
+  const bail = (x: number, z: number) => new CylinderGeometry(0.009, 0.009, 0.092, 12).rotateZ(Math.PI / 2).translate(x, 0.775, z)
+  const wicket = (x: number, z: number) => [
+    ...[-0.095, 0, 0.095].flatMap((dx) => stump(x + dx, z)), bail(x - 0.0475, z), bail(x + 0.0475, z),
+    boxAt(0.32, 0.045, 0.1, x, 0.024, z), boxAt(0.09, 0.03, 0.16, x - 0.11, 0.016, z), boxAt(0.09, 0.03, 0.16, x + 0.11, 0.016, z),
+  ]
+  add(mergeGeometries(LANES.flatMap((x) => [...wicket(x, WICKETS.near), ...wicket(x, WICKETS.far)]).map((g) => g.index ? g.toNonIndexed() : g)), yellow, true, true)
 
   const cloth = await new TextureLoader().loadAsync(banner)
   cloth.colorSpace = SRGBColorSpace
@@ -266,21 +249,18 @@ export async function createTour(canvas: HTMLCanvasElement, { small, calm, banne
   add(drape.translate(0.12, 1.5, HALL.back + 0.12), new MeshStandardMaterial({ map: cloth, roughness: 0.75, emissive: '#fff', emissiveMap: cloth, emissiveIntensity: 0.18 }))
   add(new PlaneGeometry(1.2, 1.7).translate(-3.3, 1.5, HALL.back + 0.1), new MeshStandardMaterial({ color: '#bfc5bb', roughness: 0.9 }))
 
-  /* ---------- Sky, sun, and the light it throws through the open side ---------- */
-  const night = { value: 0 }
+  /* ---------- A warm evening sky with no sun in it, and an even light with soft shadows ---------- */
   add(new SphereGeometry(70, 32, 16), new ShaderMaterial({
-    side: DoubleSide, depthWrite: false, fog: false, uniforms: { night },
+    side: DoubleSide, depthWrite: false, fog: false,
     vertexShader: 'varying vec3 p; void main(){ p = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }',
-    fragmentShader: `uniform float night; varying vec3 p; void main(){
-      float h = max(p.y, 0.); float sun = max(dot(p, normalize(vec3(-.6, .09, -.8))), 0.);
-      vec3 day = mix(vec3(.78, .34, .09), vec3(.42, .44, .44), smoothstep(0., .5, h)) + vec3(1., .42, .1) * pow(sun, 12.) * .9;
-      vec3 dark = mix(vec3(.05, .05, .13), vec3(.008, .012, .04), smoothstep(0., .4, h)) + vec3(.32, .1, .05) * pow(sun, 6.) * exp(-h * 9.);
-      gl_FragColor = vec4(mix(day, dark, night), 1.);
+    fragmentShader: `varying vec3 p; void main(){
+      vec3 low = mix(vec3(.5, .23, .11), vec3(.86, .42, .12), smoothstep(.1, 1., dot(p, normalize(vec3(-.75, 0., -.65)))));
+      gl_FragColor = vec4(mix(low, vec3(.2, .15, .17), smoothstep(0., .42, max(p.y, 0.))), 1.);
       #include <colorspace_fragment>
     }`,
   }))
-  const sun = new DirectionalLight('#ffbe62', 0)
-  sun.position.set(-15, 5.6, -19)
+  const sun = new DirectionalLight('#ffb765', 7)
+  sun.position.set(-15, 9, -9)
   sun.target.position.set(0, 0.4, -7)
   sun.castShadow = true
   sun.shadow.mapSize.setScalar(2048)
@@ -288,112 +268,31 @@ export async function createTour(canvas: HTMLCanvasElement, { small, calm, banne
   sun.shadow.bias = -0.0012
   sun.shadow.normalBias = 0.02
   sun.shadow.radius = 4
-  const air = new HemisphereLight('#7fb2cf', '#6c7a2c', 0)
+  const air = new HemisphereLight('#ffdcae', '#8a7440', 1.9)
   scene.add(sun, sun.target, air)
 
-  const soft = sheet(128, 128, (c) => {
-    const g = c.createRadialGradient(64, 64, 0, 64, 64, 64)
-    g.addColorStop(0, 'rgb(255 255 255 / 1)')
-    g.addColorStop(0.12, 'rgb(255 255 255 / .5)')
-    g.addColorStop(0.4, 'rgb(255 255 255 / .12)')
-    g.addColorStop(1, 'rgb(255 255 255 / 0)')
-    c.fillStyle = g
-    c.fillRect(0, 0, 128, 128)
-  })
-  const flare = (color: string, size: number, at: Vector3) => {
-    const sprite = new Sprite(new SpriteMaterial({ map: soft, color, blending: AdditiveBlending, transparent: true, depthWrite: false, fog: false, opacity: 0 }))
-    sprite.scale.setScalar(size)
-    sprite.position.copy(at)
-    sprite.renderOrder = 5
-    scene.add(sprite)
-    return sprite
-  }
-  const glare = flare('#ff7414', 21, new Vector3(-7.4, 2.7, -12.5))
-  const core = flare('#ffc68a', 5.5, new Vector3(-7.2, 2.6, -12.4))
-  // Shafts of dusty light, falling in from the left
-  const shafts = add(mergeGeometries([[-12.5, 2.6], [-9.8, 2.2], [-7.3, 1.7], [-4.6, 2.1]].map(([z, width]) => new PlaneGeometry(9.4, width, 1, 1).rotateX(-0.5).rotateY(-0.6).rotateZ(-0.27).translate(-2.7, 1.55, z))), new ShaderMaterial({
-    transparent: true, depthWrite: false, side: DoubleSide, blending: AdditiveBlending, uniforms: { night, breeze },
-    vertexShader: 'varying vec2 u; void main(){ u = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }',
-    fragmentShader: `uniform float night, breeze; varying vec2 u; void main(){
-      float edge = smoothstep(0., .5, u.y) * smoothstep(1., .5, u.y);
-      float streak = .7 + .3 * sin(u.y * 19. + sin(u.x * 3. + breeze * .2) * 1.4);
-      gl_FragColor = vec4(vec3(1., .6, .2) * edge * streak * pow(1. - u.x, 1.4) * smoothstep(0., .08, u.x) * .42 * (1. - night), 1.); }`,
-  }))
-  shafts.renderOrder = 4
-  const motes = new BufferGeometry()
-  motes.setAttribute('position', new BufferAttribute(new Float32Array(Array.from({ length: 220 }, () => [-4.5 + random() * 6, 0.2 + random() * 3, -14 + random() * 14]).flat()), 3))
-  const moteLook = new ShaderMaterial({
-    transparent: true, depthWrite: false, blending: AdditiveBlending, uniforms: { breeze, night },
-    vertexShader: 'uniform float breeze; varying float a; void main(){ vec3 p = position + vec3(sin(breeze * .3 + position.y * 5.) * .2, sin(breeze * .22 + position.z * 3.) * .16, cos(breeze * .17 + position.x * 4.) * .2); vec4 m = modelViewMatrix * vec4(p, 1.); a = smoothstep(.2, 1., -m.z) * (.4 + .6 * sin(breeze * .8 + position.x * 40.)); gl_PointSize = 9. / -m.z + 1.; gl_Position = projectionMatrix * m; }',
-    fragmentShader: 'uniform float night; varying float a; void main(){ float d = length(gl_PointCoord - .5); gl_FragColor = vec4(mix(vec3(1., .74, .4), vec3(.5, .6, .7), night) * smoothstep(.5, 0., d) * max(a, 0.) * .4, 1.); }',
-  })
-  const dust = new Points(motes, moteLook)
-  dust.frustumCulled = false
-  scene.add(dust)
-
   /* ---------- Lamps under the roof ---------- */
-  const lamps = [-2.5, -6.3, -10.2, -14.2, -17.4].map((z, i) => {
-    const pair = [0.75, -3.2].map((x) => {
-      const y = HALL.eave - 0.36
-      const shade = add(new CylinderGeometry(0.05, 0.21, 0.17, 26, 1, true).translate(x, y + 0.1, z), new MeshStandardMaterial({ color: '#c9d0d6', roughness: 0.35, metalness: 0.7, side: DoubleSide }))
-      const bulb = new MeshBasicMaterial({ color: '#30383d', fog: false })
-      add(new SphereGeometry(0.15, 22, 12).scale(1, 0.55, 1).translate(x, y, z), bulb)
-      const glow = flare('#e6f4ff', 2.3, new Vector3(x, y - 0.05, z))
-      return { shade, bulb, glow }
-    })
-    // Every second pair carries a real light; more would not be seen, only felt by a phone
-    const point = i % 2 === 0 ? new PointLight('#e8f3ff', 0, 15, 1.5) : null
-    if (point) { point.position.set(-0.9, HALL.eave - 0.7, z); scene.add(point) }
-    return { pair, point }
-  })
-  const tint = new Color('#a8d4e6')
-  const lit = new Color('#ffffff').multiplyScalar(1.7)
-  const unlit = new Color('#30383d')
+  const [shade, bulb] = [new MeshStandardMaterial({ color: '#c9d0d6', roughness: 0.35, metalness: 0.7, side: DoubleSide }), new MeshBasicMaterial({ color: '#30383d', fog: false })]
+  for (const z of [-2.5, -6.3, -10.2, -14.2, -17.4]) for (const x of [0.75, -3.2]) {
+    const y = HALL.eave - 0.36
+    add(new CylinderGeometry(0.05, 0.21, 0.17, 26, 1, true).translate(x, y + 0.1, z), shade)
+    add(new SphereGeometry(0.15, 22, 12).scale(1, 0.55, 1).translate(x, y, z), bulb)
+  }
 
-  const ball = makeBall(small ? 0.25 : 0.5)
-  ball.scale.setScalar(0.045)
-  scene.add(ball)
-
-  const eyes = new CatmullRomCurve3([
-    new Vector3(0, 1.5, 0), new Vector3(0.45, 1.56, -3.6), new Vector3(0.62, 1.6, -6.9), new Vector3(0.35, 1.5, -8.6), new Vector3(0.5, 0.62, -9.8), new Vector3(0.34, 0.27, -11.6), new Vector3(0.75, 1.1, -10.4), new Vector3(0.95, 1.72, -8.6),
-  ], false, 'centripetal')
-  const looks = new CatmullRomCurve3([
-    new Vector3(-0.22, 1.08, -6), new Vector3(-0.9, 1.5, -9), new Vector3(-2.3, 1.55, -10.4), new Vector3(-0.7, 4.3, -14.5), new Vector3(0, 1.5, -17), new Vector3(0.02, 0.44, -16.9), new Vector3(-1.6, 0.9, -15.4), new Vector3(-3.3, 0.85, -13.2),
-  ], false, 'centripetal')
+  const eyes = new CatmullRomCurve3([new Vector3(0, 1.5, 0), new Vector3(0.45, 1.56, -3.6), new Vector3(0.62, 1.6, -6.9)], false, 'centripetal')
+  const looks = new CatmullRomCurve3([new Vector3(-0.22, 1.08, -6), new Vector3(-0.9, 1.5, -9), new Vector3(-2.3, 1.55, -10.4)], false, 'centripetal')
+  /** How far along that line the visitor stops: just inside, with the whole lane still ahead */
+  const HERE = 0.23
   const camera = new PerspectiveCamera(50, 1, 0.05, 160)
   const look = new Vector3()
   const state = { want: 0, at: 0, time: 0, pointer: { x: 0, y: 0 }, turn: { x: 0, y: 0 } }
-  const flight = { time: 9, v: new Vector3(), hit: false }
-  const golden = new Color('#9a6c22')
-  const dark = new Color('#0d2026')
 
   function step(dt: number) {
     state.time += dt
     state.at += (state.want - state.at) * (1 - Math.exp(-dt * 5.5))
     for (const axis of ['x', 'y'] as const) state.turn[axis] += (state.pointer[axis] - state.turn[axis]) * (1 - Math.exp(-dt * 3))
-    const p = MathUtils.clamp(state.at, 0, 1)
-    const late = MathUtils.smoothstep(p, 0.2, 0.48)
-    night.value = late
+    const p = MathUtils.clamp(state.at, 0, 1) * HERE
     breeze.value = state.time
-    // The lamps come on one pair after the other, from the door to the wall
-    let power = 0
-    lamps.forEach(({ pair, point }, i) => {
-      const on = MathUtils.smoothstep(p, 0.25 + i * 0.032, 0.275 + i * 0.032)
-      const stutter = on > 0.02 && on < 0.9 && !calm ? (Math.sin(state.time * 41 + i * 7) > -0.1 ? 1 : 0.3) : 1
-      const now = on * stutter
-      power += on / lamps.length
-      for (const { bulb, glow } of pair) { bulb.color.copy(unlit).lerp(lit, now); glow.material.opacity = now * 0.75 }
-      if (point) point.intensity = now * 17
-    })
-    sun.intensity = 15 * (1 - late)
-    air.intensity = MathUtils.lerp(1.5, 0.75, late)
-    air.color.set('#a9a56a').lerp(tint, power)
-    scene.environmentIntensity = MathUtils.lerp(0.5, 0.2, late)
-    glare.material.opacity = (1 - late) * 0.95
-    core.material.opacity = 1 - late
-    haze.color.copy(golden).lerp(dark, late)
-    haze.near = MathUtils.lerp(9, 12, late)
-
     eyes.getPoint(p, camera.position)
     looks.getPoint(p, look)
     if (!calm) camera.position.y += Math.sin(state.time * 1.3) * 0.006
@@ -401,25 +300,6 @@ export async function createTour(canvas: HTMLCanvasElement, { small, calm, banne
     camera.rotateY(-state.turn.x * 0.09)
     camera.rotateX(state.turn.y * 0.05)
 
-    // Somebody is always batting in the next lane: the ball flies into the net between
-    flight.time += dt
-    if (flight.time > 3.4 && !calm) {
-      flight.time = 0
-      flight.hit = false
-      ball.position.set(-3.2, 0.7, -13)
-      flight.v.set(3.6 + Math.random() * 1.6, 3.2 + Math.random(), 4.5 + Math.random() * 4)
-    }
-    flight.v.y -= 9.81 * dt
-    ball.position.addScaledVector(flight.v, dt)
-    ball.rotation.x += dt * 9
-    if (!flight.hit && ball.position.x > -HALL.lane - 0.09) {
-      flight.hit = true
-      thump.value.copy(ball.position)
-      swell.value = 0.3
-      flight.v.set(-0.5, 0, 0.2)
-    }
-    if (ball.position.y < 0.045) { ball.position.y = 0.045; flight.v.y = Math.abs(flight.v.y) * 0.4; flight.v.x *= 0.9; flight.v.z *= 0.9 }
-    swell.value *= Math.exp(-dt * 3.6)
     renderer.render(scene, camera)
   }
 
@@ -458,7 +338,7 @@ export async function createTour(canvas: HTMLCanvasElement, { small, calm, banne
         geometry?.dispose()
         for (const one of [material].flat()) one?.dispose()
       })
-      for (const texture of [lawn, ribs, soil, weave, soft, cloth]) texture.dispose()
+      for (const texture of [lawn, ribs, weave, cloth]) texture.dispose()
       light.dispose()
       renderer.dispose()
     },

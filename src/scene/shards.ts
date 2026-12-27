@@ -47,7 +47,9 @@ const wide: Crack[] = [{ angle: -152, ring: 0.42 }, { angle: -98, ring: 0 }, { a
 const tall: Crack[] = [{ angle: -160, ring: 0 }, { angle: -18, ring: 0 }, { angle: 38, ring: 0.2 }, { angle: 96, ring: 0 }, { angle: 146, ring: 0 }]
 
 export function cracks(portrait: boolean, loose = 0): Crack[] {
-  return (portrait ? tall : wide).map(({ angle, ring }) => ({ angle: angle + (Math.random() - 0.5) * 34 * loose, ring: ring && ring * (1 + (Math.random() - 0.5) * 0.6 * loose) }))
+  // The two that run towards the headline and the buttons may only turn away from them
+  const turn = (angle: number) => (!portrait && Math.abs(angle) > 120 ? Math.random() * -0.35 * Math.sign(angle) : Math.random() - 0.5)
+  return (portrait ? tall : wide).map(({ angle, ring }) => ({ angle: angle + turn(angle) * 34 * loose, ring: ring && ring * (1 + (Math.random() - 0.5) * 0.6 * loose) }))
 }
 
 export function shatter(width: number, height: number, [px, py]: Point, lines: Crack[], hole: number): Polygon[] {

@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 import { clock, priceOf, rupees } from '../../shared/venue'
-import lounge from '../assets/room.webp'
-import turf from '../assets/night.webp'
+import lounge from '../assets/hero-lounge.webp'
+import turf from '../assets/hero-turf.webp'
+import loungeTall from '../assets/lounge-city-tall.webp'
 import { dayName, goTo, type BookingState } from '../lib/useBooking'
 import type { Glass, Realm } from '../scene/glass'
 
@@ -54,7 +55,7 @@ export function Hero({ booking }: { booking: BookingState }) {
     void Promise.all([import('../scene/glass'), document.fonts.load("500 90px 'Archivo Variable'"), document.fonts.load("800 62px 'Archivo Variable'")])
       .then(async ([{ createGlass }]) => {
         if (gone) return
-        const made = await createGlass(element, pane, { turf, lounge }, calm)
+        const made = await createGlass(element, pane, { turf, lounge, loungeTall }, calm)
         if (gone) return made.dispose()
         glass.current = made
         glass.current.resize()
@@ -88,7 +89,7 @@ export function Hero({ booking }: { booking: BookingState }) {
 
   return (
     <section id="top" className="hero" data-live={live || undefined} data-realm={realm} onClick={(event) => {
-      if ((event.target as Element).closest('a, button') || getSelection()?.toString()) return
+      if (realm !== 'turf' || (event.target as Element).closest('a, button') || getSelection()?.toString()) return
       const box = canvas.current!.getBoundingClientRect()
       glass.current?.throwAt(event.clientX - box.left, event.clientY - box.top)
       setThrown(true)
@@ -108,7 +109,7 @@ export function Hero({ booking }: { booking: BookingState }) {
             <button type="button" aria-pressed={realm === 'turf'} onClick={() => setRealm('turf')}>Turf</button>
             <button type="button" aria-pressed={realm === 'lounge'} onClick={() => setRealm('lounge')}>PS lounge</button>
           </div>
-          {live && !thrown && <p className="hero-hint">{realm === 'turf' ? 'Tap the glass to bowl one' : 'Tap the glass'}</p>}
+          {live && !thrown && realm === 'turf' && <p className="hero-hint">Tap the glass to bowl one</p>}
           {next !== undefined && (
             <button type="button" className="hero-next" onClick={() => { pick(date, [next]); goTo('book') }}>
               <span>Next free</span> <b>{day === 'Today' || day === 'Tomorrow' ? day : longDay(day)}, {clock(next)}</b> <span>{rupees(priceOf(date, next))}</span>

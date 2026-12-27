@@ -6,8 +6,7 @@ import {
 import { breathe, prepare } from '../lib/breathe'
 import { keepUp } from './studio'
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js'
-import { loadPad } from './loadPad'
-import { EMBER, PULSE, makeBall, makePad } from './props'
+import { EMBER, makeBall } from './props'
 import { cracks, inset, outline, shatter, type Point } from './shards'
 
 export type Realm = 'turf' | 'lounge'
@@ -19,34 +18,34 @@ const DEPTH = 13
 const homes = { wide: [0.715, 0.46], tall: [0.5, 0.655] } as const
 
 type Shard = {
-  group: Group; glass: Mesh<BufferGeometry, MeshPhysicalMaterial[]>; face: MeshPhysicalMaterial; print: Mesh<BufferGeometry, ShaderMaterial>
+  group: Group; glass: Mesh<BufferGeometry, MeshPhysicalMaterial[]>; face: MeshPhysicalMaterial; print: Mesh<BufferGeometry, ShaderMaterial>; used: boolean
   x: number; y: number; lift: number; liftV: number; rx: number; rxV: number; ry: number; ryV: number; warm: number; r: number
 }
 
 const vertexShader = `
   varying vec2 vUv;
   void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`
-/* The picture behind the pane. Each shard bends it by its own amount, and red a little less than blue. */
+/* The picture behind the pane. Each shard bends it by its own amount, and red a touch less than blue. */
 const fragmentShader = `
   varying vec2 vUv;
-  uniform sampler2D words, turf, lounge;
-  uniform vec2 bend, fitTurf, fitLounge;
-  uniform float realm, shown, portrait;
-  vec3 look(sampler2D map, vec2 fit, vec2 at) {
-    vec2 p = (at - .5) * fit + .5;
-    return vec3(texture2D(map, p + bend * .82).r, texture2D(map, p + bend).g, texture2D(map, p + bend * 1.2).b);
+  uniform sampler2D words, map;
+  uniform vec2 bend, fit;
+  uniform float rise, fade, shown, portrait;
+  vec3 look(vec2 at) {
+    vec2 p = (at - .5) * fit + vec2(.5, .5 + rise);
+    return vec3(texture2D(map, p + bend * .96).r, texture2D(map, p + bend).g, texture2D(map, p + bend * 1.04).b);
   }
   void main() {
-    vec3 picture = mix(look(turf, fitTurf, vUv), look(lounge, fitLounge, vUv), smoothstep(0., 1., realm));
+    vec3 picture = look(vUv);
     float side = mix(smoothstep(.2, .66, vUv.x), 1. - smoothstep(.36, .7, vUv.y), portrait);
     vec4 word = texture2D(words, vUv);
-    float seen = side * shown;
+    float seen = side * shown * fade;
     picture = min(picture * 1.18, 1.);
     float alpha = max(seen, word.a);
     gl_FragColor = vec4(mix(picture * seen, word.rgb, word.a) / max(alpha, .001), alpha);
   }`
 
-export async function createGlass(canvas: HTMLCanvasElement, panel: HTMLElement, pictures: Record<Realm, string>, calm: boolean) {
+export async function createGlass(canvas: HTMLCanvasElement, panel: HTMLElement, pictures: Record<Realm | 'loungeTall', string>, calm: boolean) {
   const renderer = new WebGLRenderer({ canvas, antialias: true, alpha: true })
   renderer.toneMapping = ACESFilmicToneMapping
   await breathe()
@@ -72,12 +71,16 @@ export async function createGlass(canvas: HTMLCanvasElement, panel: HTMLElement,
   words.minFilter = LinearFilter
   words.generateMipmaps = false
   const shared = {
-    words: { value: words as Texture }, turf: { value: new Texture() }, lounge: { value: new Texture() }, fitTurf: { value: new Vector2(1, 1) }, fitLounge: { value: new Vector2(1, 1) },
-    realm: { value: 0 }, shown: { value: 0 }, portrait: { value: 0 },
+    words: { value: words as Texture }, shown: { value: 0 }, portrait: { value: 0 },
+  }
+  /** What is behind the glass, how it is cropped, and how far it is moved down. */
+  const views = {
+    turf: { map: { value: new Texture() }, fit: { value: new Vector2(1, 1) }, rise: { value: 0 } },
+    lounge: { map: { value: new Texture() }, fit: { value: new Vector2(1, 1) }, rise: { value: 0 } },
   }
   // Quiet faces, so that the words stay readable, and polished edges that catch the light
   const edge = new MeshPhysicalMaterial({ color: '#26262c', roughness: 0.16, clearcoat: 1, clearcoatRoughness: 0.06, envMap: room.texture, envMapIntensity: 1.1 })
-  function makeShard(i: number): Shard {
+  function makeShard(i: number, view: Realm = 'turf'): Shard {
     const material = new MeshPhysicalMaterial({
       color: '#17171b', envMap: room.texture, envMapIntensity: 0.045, roughness: 0.36, clearcoat: 0.5, clearcoatRoughness: 0.12, iridescence: 0.5, iridescenceIOR: 1.3, iridescenceThicknessMinimum: 250, iridescenceThicknessMaximum: 650, specularIntensity: 0.35,
     })
@@ -92,15 +95,23 @@ export async function createGlass(canvas: HTMLCanvasElement, panel: HTMLElement,
         .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\nfloat away = length(vAt.xy - uAt.xy) / uReach; totalEmissiveRadiance += uTint * uPower * exp(-away * away * 1.6);')
     }
     const bend = new Vector2(Math.cos(i * 2.4), Math.sin(i * 2.4)).multiplyScalar(0.012 + (i % 3) * 0.007)
-    const print = new Mesh(new BufferGeometry(), new ShaderMaterial({ vertexShader, fragmentShader, uniforms: { ...shared, bend: { value: bend } }, transparent: true, depthWrite: false, toneMapped: false }))
+    const print = new Mesh(new BufferGeometry(), new ShaderMaterial({ vertexShader, fragmentShader, uniforms: { ...shared, ...views[view], fade: { value: 1 }, bend: { value: bend } }, transparent: true, depthWrite: false, toneMapped: false }))
     print.renderOrder = 2
     const glass = new Mesh(new BufferGeometry(), [material, edge])
     const group = new Group()
     group.add(glass, print)
     root.add(group)
-    return { group, glass, face: material, print, x: 0, y: 0, lift: 0, liftV: 0, rx: 0, rxV: 0, ry: 0, ryV: 0, warm: 0, r: 100 }
+    return { group, glass, face: material, print, used: false, x: 0, y: 0, lift: 0, liftV: 0, rx: 0, rxV: 0, ry: 0, ryV: 0, warm: 0, r: 100 }
   }
   const shards: Shard[] = []
+  /** The lounge has a pane of its own that was never broken. It fades in over the shards, as if the glass had healed. */
+  const whole = makeShard(0, 'lounge')
+  const wholeEdge = edge.clone()
+  whole.glass.material = [whole.face, wholeEdge]
+  whole.face.transparent = wholeEdge.transparent = true
+  whole.glass.renderOrder = 3
+  whole.print.renderOrder = 4
+  whole.group.visible = false
 
   let [width, height, left, top] = [1, 1, 0, 0]
   let [viewW, viewH] = [1, 1]
@@ -116,27 +127,37 @@ export async function createGlass(canvas: HTMLCanvasElement, panel: HTMLElement,
   function build() {
     const pieces = shatter(width, height, [impact.x * width, impact.y * height], lines, size * 1.02).filter((piece) => piece.length > 2).map((piece) => inset(piece, open() / 2))
     const radius = Math.max(7, Math.min(20, width * 0.011))
-    pieces.forEach((piece, i) => {
-      const shard = (shards[i] ??= makeShard(i))
-      const inner = inset(piece, EDGE)
-      shard.group.visible = inner.length > 2
-      if (inner.length < 3) return
-      const cx = inner.reduce((sum, p) => sum + p[0], 0) / inner.length
-      const cy = inner.reduce((sum, p) => sum + p[1], 0) / inner.length
-      shard.r = Math.max(20, inner.reduce((sum, p) => sum + Math.hypot(p[0] - cx, p[1] - cy), 0) / inner.length)
-      shard.x = left + cx - viewW / 2
-      shard.y = viewH / 2 - top - cy
-      shard.glass.geometry.dispose()
-      shard.glass.geometry = new ExtrudeGeometry(outline(inner, cx, cy, radius), { depth: DEPTH, bevelEnabled: true, bevelThickness: EDGE * 1.1, bevelSize: EDGE, bevelSegments: 3, curveSegments: 5 })
-      const face = new ShapeGeometry(outline(inset(piece, EDGE * 0.9), cx, cy, radius), 5)
-      const at = face.attributes.position as BufferAttribute
-      const uv = face.attributes.uv as BufferAttribute
-      for (let n = 0; n < at.count; n++) uv.setXY(n, (at.getX(n) + cx) / width, 1 - (cy - at.getY(n)) / height)
-      shard.print.geometry.dispose()
-      shard.print.geometry = face
-      shard.print.position.z = DEPTH + EDGE * 1.1 + 0.4
-    })
-    for (let i = pieces.length; i < shards.length; i++) shards[i].group.visible = false
+    pieces.forEach((piece, i) => cut((shards[i] ??= makeShard(i)), piece, radius))
+    for (let i = pieces.length; i < shards.length; i++) shards[i].used = false
+    show()
+  }
+  function cut(shard: Shard, piece: Point[], radius: number) {
+    const inner = inset(piece, EDGE)
+    shard.used = inner.length > 2
+    if (!shard.used) return
+    const cx = inner.reduce((sum, p) => sum + p[0], 0) / inner.length
+    const cy = inner.reduce((sum, p) => sum + p[1], 0) / inner.length
+    shard.r = Math.max(20, inner.reduce((sum, p) => sum + Math.hypot(p[0] - cx, p[1] - cy), 0) / inner.length)
+    shard.x = left + cx - viewW / 2
+    shard.y = viewH / 2 - top - cy
+    shard.glass.geometry.dispose()
+    shard.glass.geometry = new ExtrudeGeometry(outline(inner, cx, cy, radius), { depth: DEPTH, bevelEnabled: true, bevelThickness: EDGE * 1.1, bevelSize: EDGE, bevelSegments: 3, curveSegments: 5 })
+    const face = new ShapeGeometry(outline(inset(piece, EDGE * 0.9), cx, cy, radius), 5)
+    const at = face.attributes.position as BufferAttribute
+    const uv = face.attributes.uv as BufferAttribute
+    for (let n = 0; n < at.count; n++) uv.setXY(n, (at.getX(n) + cx) / width, 1 - (cy - at.getY(n)) / height)
+    shard.print.geometry.dispose()
+    shard.print.geometry = face
+    shard.print.position.z = DEPTH + EDGE * 1.1 + 0.4
+  }
+  /** 0 is broken, 1 is healed. */
+  let healed = 0
+  function show() {
+    const k = MathUtils.smoothstep(healed, 0, 1)
+    for (const shard of shards) shard.group.visible = shard.used && healed < 1
+    whole.group.visible = healed > 0
+    whole.face.opacity = wholeEdge.opacity = whole.print.material.uniforms.fade.value = k
+    whole.group.position.set(whole.x, whole.y, 24 * (1 - k) + 3)
   }
 
   /** Prints the headline on the glass, exactly where the page has it. */
@@ -173,29 +194,15 @@ export async function createGlass(canvas: HTMLCanvasElement, panel: HTMLElement,
   await breathe()
   const ball = makeBall(0.7)
   await breathe()
-  const holder: Record<Realm, Group> = { turf: new Group(), lounge: new Group() }
-  holder.turf.add(ball)
-  thrown.add(holder.turf, holder.lounge)
-  holder.lounge.visible = false
+  thrown.add(ball)
   let gone = false
-  let fetched = false
-  /** The controller is only fetched when somebody asks for the lounge, or when the page has long been quiet. */
-  let padReady: Promise<void> = Promise.resolve()
-  const fetchPad = () => { if (fetched || gone) return; fetched = true; padReady = loadPad().then((parts) => {
-    if (gone) return
-    const pad = makePad(parts)
-    pad.scale.setScalar(0.92)
-    holder.lounge.add(pad)
-    if (calm) return draw()
-    return prepare(renderer, scene, camera)
-  }).catch(() => {}) }
-  const later = setTimeout(fetchPad, 1500)
 
   let realm: Realm = 'turf'
   let asked: Realm = 'turf'
   let time = 0
   let flight = 0 // 0 is at rest in the glass, otherwise the share of the way that is left
-  let next: { at: { x: number; y: number }; realm: Realm } | null = null
+  let next: { x: number; y: number } | null = null
+  let fallen = 0 // seconds since the ball dropped out of the glass
   let spin = 0
   const pointer = { x: 0, y: 0, over: false }
   const tilt = { x: 0, y: 0 }
@@ -203,18 +210,17 @@ export async function createGlass(canvas: HTMLCanvasElement, panel: HTMLElement,
   const ray = new Raycaster()
   const spot = new Vector3()
 
-  function bowl(at: { x: number; y: number }, to: Realm) {
+  function bowl(at: { x: number; y: number }) {
     if (next) return
-    next = { at, realm: to }
+    next = at
     flight = 1
-    holder[realm].visible = false
-    holder[to].visible = true
+    fallen = 0
     spin = 9
   }
   function land() {
     if (!next) return
-    Object.assign(impact, next.at)
-    realm = next.realm
+    Object.assign(impact, next)
+    healed = 0
     lines = cracks(portrait, 0.8)
     next = null
     flight = 0
@@ -246,22 +252,29 @@ export async function createGlass(canvas: HTMLCanvasElement, panel: HTMLElement,
     lean.y += (ny - lean.y) * soft
     root.rotation.set(tilt.x, tilt.y, 0)
 
-    const aim = next?.realm ?? realm
-    shared.realm.value += ((aim === 'lounge' ? 1 : 0) - shared.realm.value) * Math.min(1, dt * 3.2)
+    if (realm === 'lounge') {
+      fallen += dt
+      if (healed < 1) healed = Math.min(1, healed + dt / 0.75)
+    }
+    show()
+    // The room behind the glass moves a little against it, as a real one would
+    whole.print.material.uniforms.bend.value.set(lean.x * 0.011, lean.y * 0.008)
     shared.shown.value += (1 - shared.shown.value) * Math.min(1, dt * 1.6)
-    glow.uTint.value.copy(tints.turf).lerp(tints.lounge, shared.realm.value)
+    glow.uTint.value.copy(tints.turf).lerp(tints.lounge, healed)
 
     // The old cracks close while the ball is on its way
-    ;[gap, gapV] = next ? [Math.max(0.8, gap - gap * dt * 9), 0] : spring(gap, gapV, open(), dt, 120, 15)
+    ;[gap, gapV] = next || realm === 'lounge' ? [Math.max(0.8, gap - gap * dt * 9), 0] : spring(gap, gapV, open(), dt, 120, 15)
 
     root.updateMatrixWorld()
     let under = -1
+    let lit = false
     if (pointer.over && !next) {
       ray.setFromCamera(new Vector2(nx, ny), camera)
-      const hit = ray.intersectObjects(shards.filter((s) => s.group.visible).map((s) => s.glass), false)[0]
-      if (hit) { under = shards.findIndex((s) => s.glass === hit.object); spot.copy(hit.point) }
+      const hit = ray.intersectObjects((healed > 0 ? [whole] : shards.filter((s) => s.group.visible)).map((s) => s.glass), false)[0]
+      if (hit && healed > 0) { lit = true; spot.copy(hit.point) }
+      else if (hit) { lit = true; under = shards.findIndex((s) => s.glass === hit.object); spot.copy(hit.point) }
     }
-    glow.uPower.value += ((under >= 0 ? 0.34 : 0) - glow.uPower.value) * Math.min(1, dt * 5)
+    glow.uPower.value += ((lit ? 0.34 : 0) - glow.uPower.value) * Math.min(1, dt * 5)
     glow.uAt.value.lerp(spot, Math.min(1, dt * 14))
     glow.uReach.value = Math.max(220, width * 0.2)
 
@@ -291,19 +304,19 @@ export async function createGlass(canvas: HTMLCanvasElement, panel: HTMLElement,
   }
 
   function pose() {
-    const to = next?.at ?? impact
+    const to = next ?? impact
     const x = left + to.x * width - viewW / 2
     const y = viewH / 2 - top - to.y * height
     const f = Math.max(0, flight)
-    const lounge = (next?.realm ?? realm) === 'lounge'
+    // In the lounge the ball has dropped out of the glass
+    const drop = realm === 'lounge' && !next ? fallen : 0
+    thrown.visible = drop < 0.9
     // From behind the visitor's shoulder, dipping late
-    thrown.position.set(x + f * width * 0.16, y - f * height * 0.5 + Math.sin(f * Math.PI) * height * 0.24, (lounge ? 70 : 34) + f * camera.position.z * 0.78 + Math.sin(time * 0.9) * 5)
-    thrown.scale.setScalar(lounge ? size * 0.98 : size)
-    holder.turf.rotation.set(0.42 - lean.y * 0.3 + spin * 1.4, 0.24 + lean.x * 0.42 + Math.sin(time * 0.31) * 0.16, 0.5 + spin * 0.3)
-    holder.lounge.rotation.set(-0.42 - lean.y * 0.3 + spin * 0.7, lean.x * 0.5 + Math.sin(time * 0.5) * 0.12, -0.16 + Math.sin(time * 0.37) * 0.05 + spin * 0.25)
-    rim.color.set(lounge ? PULSE : EMBER)
+    thrown.position.set(x + f * width * 0.16, y - f * height * 0.5 + Math.sin(f * Math.PI) * height * 0.24 - drop * drop * height * 2.4, 34 + f * camera.position.z * 0.78 + drop * size * 5 + Math.sin(time * 0.9) * 5)
+    thrown.scale.setScalar(size)
+    ball.rotation.set(0.42 - lean.y * 0.3 + spin * 1.4 + drop * 3, 0.24 + lean.x * 0.42 + Math.sin(time * 0.31) * 0.16, 0.5 + spin * 0.3)
     rim.position.set(x + size * 1.5, y - size * 1.25, -size * 0.35)
-    rim.intensity = size ** 1.4 * 14
+    rim.intensity = size ** 1.4 * 14 * (1 - healed)
   }
 
   // Drawing before the graphics card is ready would hold up the whole page
@@ -326,31 +339,40 @@ export async function createGlass(canvas: HTMLCanvasElement, panel: HTMLElement,
     panel.style.transform = `matrix3d(${(p1[0] - p0[0] + g * p1[0]) / width},${(p1[1] - p0[1] + g * p1[1]) / width},0,${g / width},${(p3[0] - p0[0] + h * p3[0]) / height},${(p3[1] - p0[1] + h * p3[1]) / height},0,${h / height},0,0,1,0,${p0[0]},${p0[1]},0,1)`
   }
 
-  const fit = (picture: Texture, into: Vector2) => {
-    const image = picture.image as HTMLImageElement | undefined
+  const copy = panel.querySelector<HTMLElement>('.hero-words')!
+  const fit = (view: (typeof views)[Realm]) => {
+    const image = view.map.value.image as HTMLImageElement | undefined
     if (!image?.width) return
     const ratio = width / height / (image.width / image.height)
     // A little closer than needed, so that bending never reaches past the edge
-    into.set(Math.min(1, ratio), Math.min(1, 1 / ratio)).multiplyScalar(0.93)
+    const crop = view.fit.value.set(Math.min(1, ratio), Math.min(1, 1 / ratio)).multiplyScalar(0.93)
+    // On a phone the screen of the room belongs below the buttons. Its top edge is a third of the way down the upright picture.
+    const under = 0.5 - (copy.offsetTop + copy.offsetHeight + 18) / height
+    view.rise.value = image.height > image.width ? Math.max(0.17, 0.164 - under * crop.y) : 0
   }
   const load = (name: Realm) => {
     const image = new Image()
-    image.src = pictures[name]
+    const upright = name === 'lounge' && portrait
+    image.src = pictures[upright ? 'loungeTall' : name]
     return image.decode().then(() => {
-      const picture = shared[name].value
+      // Turned round again while it was loading
+      if (gone || (name === 'lounge' && upright !== portrait)) return
+      const picture = views[name].map.value
+      picture.dispose()
       picture.image = image
       picture.minFilter = LinearFilter
       picture.generateMipmaps = false
       picture.needsUpdate = true
-      fit(picture, name === 'turf' ? shared.fitTurf.value : shared.fitLounge.value)
+      fit(views[name])
       if (calm) draw()
     }).catch(() => {})
   }
-  void load('turf').then(() => load('lounge'))
+  const loungeReady = load('turf').then(() => load('lounge'))
 
   let frame = 0
   let last = 0
-  let sharp = Math.min(devicePixelRatio, 1.6)
+  // Finer than the screen itself, so that the cracks have clean edges
+  let sharp = Math.min(Math.max(devicePixelRatio, 1.5), 2)
   const easy = keepUp((share) => { sharp = Math.max(0.8, sharp * share); renderer.setPixelRatio(sharp) })
   function loop(now: number) {
     frame = requestAnimationFrame(loop)
@@ -377,6 +399,7 @@ export async function createGlass(canvas: HTMLCanvasElement, panel: HTMLElement,
         const home = portrait ? homes.tall : homes.wide
         Object.assign(impact, { x: home[0], y: home[1] })
         lines = cracks(portrait)
+        if (views.lounge.map.value.image) void load('lounge')
       }
       shared.portrait.value = portrait ? 1 : 0
       size = portrait ? Math.min(width * 0.235, height * 0.122) : Math.min(height * 0.215, width * 0.115)
@@ -388,8 +411,8 @@ export async function createGlass(canvas: HTMLCanvasElement, panel: HTMLElement,
       camera.updateProjectionMatrix()
       renderer.setPixelRatio(sharp)
       renderer.setSize(viewW, viewH, false)
-      fit(shared.turf.value, shared.fitTurf.value)
-      fit(shared.lounge.value, shared.fitLounge.value)
+      for (const view of Object.values(views)) fit(view)
+      cut(whole, inset([[0, 0], [width, 0], [width, height], [0, height]], open() / 2), Math.max(7, Math.min(20, width * 0.011)))
       print()
       if (calm) { gap = 9; shared.shown.value = 1; build(); shards.forEach((s) => s.group.position.set(s.x, s.y, 0)); pose() }
       else build()
@@ -400,30 +423,31 @@ export async function createGlass(canvas: HTMLCanvasElement, panel: HTMLElement,
     point(x: number, y: number, over: boolean) { Object.assign(pointer, { x, y, over }) },
     /** Throws at a point of the canvas. */
     throwAt(x: number, y: number) {
-      if (calm) return
+      if (calm || realm === 'lounge') return
       const inX = size * 1.1 / width
       const inY = size * 1.1 / height
-      bowl({ x: MathUtils.clamp((x - left) / width, inX, 1 - inX), y: MathUtils.clamp((y - top) / height, inY, 1 - inY) }, realm)
+      bowl({ x: MathUtils.clamp((x - left) / width, inX, 1 - inX), y: MathUtils.clamp((y - top) / height, inY, 1 - inY) })
     },
     setRealm(to: Realm) {
       asked = to
-      if (to === 'lounge') fetchPad()
-      if (to === (next?.realm ?? realm)) return
+      if (to === realm) return
       const home = portrait ? homes.tall : homes.wide
       if (calm) {
-        holder[realm].visible = false
         realm = to
-        holder[to].visible = true
-        shared.realm.value = to === 'lounge' ? 1 : 0
+        healed = to === 'lounge' ? 1 : 0
+        fallen = 9
+        show()
         pose()
         draw()
         return
       }
-      // Nothing flies before there is something to throw
-      void (to === 'lounge' ? padReady : Promise.resolve()).then(() => {
-        if (gone || asked !== to || to === (next?.realm ?? realm)) return
+      // The glass does not heal before there is a room behind it
+      void (to === 'lounge' ? loungeReady : Promise.resolve()).then(() => {
+        if (gone || asked !== to || to === realm) return
         if (next) land()
-        bowl({ x: home[0], y: home[1] }, to)
+        realm = to
+        fallen = 0
+        if (to === 'turf') bowl({ x: home[0], y: home[1] })
       })
     },
     /** Prepares everything for the graphics card in small steps, so that the first frame is not felt. */
@@ -432,7 +456,6 @@ export async function createGlass(canvas: HTMLCanvasElement, panel: HTMLElement,
     stop() { cancelAnimationFrame(frame); frame = 0 },
     dispose() {
       gone = true
-      clearTimeout(later)
       cancelAnimationFrame(frame)
       frame = 0
       scene.traverse((object: Object3D) => {
@@ -440,7 +463,7 @@ export async function createGlass(canvas: HTMLCanvasElement, panel: HTMLElement,
         object.geometry.dispose()
         for (const material of [object.material].flat()) { material.map?.dispose(); material.bumpMap?.dispose(); material.dispose() }
       })
-      for (const map of [shared.words, shared.turf, shared.lounge]) map.value.dispose()
+      for (const map of [shared.words, views.turf.map, views.lounge.map]) map.value.dispose()
       room.dispose()
       renderer.dispose()
       panel.style.transform = ''

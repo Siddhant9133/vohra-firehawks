@@ -32,7 +32,7 @@ export const lounge = {
   price: '',
   /** Example: 'Every day, 11 AM to midnight' */
   hours: '',
-  /** What is on the big screen. `film` is football or city, which can be played on the page, or quest, a film that stands for the rest of the shelf. */
+  /** What is on the big screen. `film` picks the picture: football, city, or quest, which stands for the rest of the shelf. */
   games: [
     { name: 'FIFA', film: 'football', line: 'Settle who is really the best in the team. Loser buys the next round.' },
     { name: 'GTA', film: 'city', line: 'Pass the controller round and see how long the car lasts.' },
