@@ -5,7 +5,7 @@ import { after, before, test } from 'node:test'
 import { createApi } from '../server/api.ts'
 import { fileDb } from '../server/db.ts'
 import { openStore } from '../server/store.ts'
-import { addDays, clock, mobile, priceOf, startOf, todayAt } from '../shared/venue.ts'
+import { addDays, clock, isFree, mobile, netMinutes, netPrice, priceOf, startOf, startsFor, takenHours, timeOf, todayAt, venue, type Range } from '../shared/venue.ts'
 
 // Wednesday 6 January 2027, 10:30 in India
 let time = startOf('2027-01-06', 10) + 30 * 60_000
@@ -37,7 +37,7 @@ test('dates, clock and prices', () => {
 
 test('twenty teams ask for one slot at once: one gets it', async () => {
   const wide = await openStore(fileDb(':memory:'))
-  const results = await Promise.all(Array.from({ length: 20 }, async () => wide.book({ date: today, start: 19, hours: 1, name: 'A', phone: '9', team: '', format: 'x', players: 1, amount: 1 })))
+  const results = await Promise.all(Array.from({ length: 20 }, async () => wide.book({ date: today, net: 'turf', overs: 0, begins: 1140, mins: 60, name: 'A', phone: '9', team: '', format: 'x', players: 1, amount: 1 })))
   assert.equal(results.filter(Boolean).length, 1)
   const answers = await Promise.all(Array.from({ length: 5 }, (_, i) => post('/bookings', { ...good, phone: `987654321${i}` })))
   assert.deepEqual(answers.map((a) => a.status).sort(), [201, 409, 409, 409, 409])
@@ -48,7 +48,72 @@ test('twenty teams ask for one slot at once: one gets it', async () => {
 
 test('an overlap books nothing, not even the free hour', async () => {
   assert.equal((await post('/bookings', { ...good, hours: [20, 21] })).status, 409)
-  assert.ok(!(await store.taken(good.date, 1))[good.date].includes(21))
+  assert.ok(!takenHours((await store.busy(good.date, 1))[good.date]).includes(21))
+})
+
+test('overs become minutes and rupees', () => {
+  assert.deepEqual([10, 15, 20, 30, 50].map(netMinutes), [30, 45, 55, 80, 130])
+  assert.deepEqual([10, 15, 20, 30].map(netPrice), [200, 275, 350, 500])
+  assert.deepEqual([360, 1165, 720, 1440].map(timeOf), ['6 AM', '7:25 PM', '12 PM', '12 AM'])
+})
+
+test('start times leave no gap that is too short for ten overs', () => {
+  assert.deepEqual(startsFor([[1110, 1165]], 30, 1080).slice(0, 3).map(timeOf), ['6 PM', '7:25 PM', '8 PM'])
+  assert.deepEqual(startsFor([[360, 1080], [1120, 1440]], 30), [1080]) // forty minutes: ten are lost, but nothing else fits
+  assert.deepEqual(startsFor([[360, 1440]], 30), [])
+  // Any day that fills up with bookings from the list has no waste, apart from holes that only one length fits
+  let seed = 7
+  const dice = (n: number) => (seed = (seed * 48271) % 2147483647) % n
+  for (let day = 0; day < 200; day++) {
+    const taken: Range[] = []
+    for (let i = 0; i < 40; i++) {
+      const mins = netMinutes(venue.nets.least + dice(9) * venue.nets.step)
+      const starts = startsFor(taken, mins)
+      if (!starts.length) continue
+      const at = starts[dice(starts.length)]
+      assert.ok(at % 5 === 0 && at >= 360 && at + mins <= 1440 && isFree(taken, at, at + mins))
+      const before = Math.max(360, ...taken.map(([, end]) => end).filter((end) => end <= at))
+      const after = Math.min(1440, ...taken.map(([start]) => start).filter((start) => start >= at + mins))
+      const short = (gap: number) => gap > 0 && gap < netMinutes(venue.nets.least)
+      if (short(at - before) || short(after - at - mins)) assert.deepEqual(starts.filter((s) => s >= before && s < after), [before])
+      taken.push([at, at + mins])
+      taken.sort((a, b) => a[0] - b[0])
+    }
+  }
+})
+
+const practice = { date: addDays(today, 4), net: 'arm', overs: 10, begins: 1080, name: 'Net Player', phone: '9222222221', team: '', players: 2 }
+test('nets go back to back, each on its own, and never overlap', async () => {
+  time += 601_000
+  const [first, second, third] = [await post('/bookings', practice), await post('/bookings', { ...practice, overs: 20, begins: 1110 }), await post('/bookings', { ...practice, begins: 1165 })]
+  assert.deepEqual([first, second, third].map(({ status, body }) => [status, body.begins, body.mins, body.amount, body.format]), [[201, 1080, 30, 200, 'Net practice'], [201, 1110, 55, 350, 'Net practice'], [201, 1165, 30, 200, 'Net practice']])
+  assert.equal((await post('/bookings', { ...practice, begins: 1105, phone: '9222222222' })).status, 409)
+  assert.equal((await post('/bookings', { ...practice, net: 'machine', begins: 1105, phone: '9222222222' })).status, 201)
+  assert.deepEqual((await store.busy(practice.date, 1))[practice.date], { arm: [[1080, 1195]], machine: [[1105, 1135]], bowl: [] })
+  const together = await Promise.all(Array.from({ length: 6 }, (_, i) => post('/bookings', { ...practice, net: 'bowl', begins: 600 + i * 5, phone: `933333333${i}` })))
+  assert.deepEqual(together.map((a) => a.status).sort(), [201, 409, 409, 409, 409, 409])
+})
+
+test('a match takes all the nets, and a net keeps a match away', async () => {
+  time += 601_000
+  const day = practice.date
+  assert.equal((await post('/bookings', { ...good, date: day, hours: [18] })).status, 409)
+  assert.equal((await post('/bookings', { ...good, date: day, hours: [21], phone: '9444444441' })).status, 201)
+  for (const net of venue.nets.ids) assert.equal((await post('/bookings', { ...practice, net, begins: 1255, phone: '9444444442' })).status, 409) // five minutes into the match
+  assert.equal((await post('/bookings', { ...practice, begins: 1320, phone: '9444444442' })).status, 201) // right after it
+})
+
+test('bad overs and bad times are refused', async () => {
+  time += 601_000
+  const bad: [object, string | undefined][] = [
+    [{ overs: 5 }, 'overs'], [{ overs: 12 }, 'overs'], [{ overs: 55 }, 'overs'], [{ overs: '10' }, 'overs'], [{ begins: 1081 }, 'time'], [{ begins: 355 }, 'time'],
+    [{ begins: 1415 }, 'time'], [{ begins: undefined }, 'time'], [{ net: 'ps' }, undefined], [{ date: today, begins: 600 }, undefined],
+  ]
+  for (const [change, field] of bad) {
+    const answer = await post('/bookings', { ...practice, begins: 480, ...change })
+    assert.ok(answer.status === 400 || answer.status === 409, JSON.stringify(change))
+    assert.equal(answer.body.field, field, JSON.stringify(change))
+  }
 })
 
 test('bad requests are refused', async () => {
@@ -73,7 +138,7 @@ test('a player finds and cancels a booking, and the slot is free again', async (
   assert.equal((await post('/bookings/find', { ref: body.ref, phone: '9000000002' })).status, 404)
   assert.equal((await post('/bookings/find', { ref: body.ref.toLowerCase(), phone: '9000000001' })).body.canCancel, true)
   assert.equal((await post('/bookings/cancel', { ref: body.ref, phone: '9000000001' })).body.status, 'cancelled')
-  assert.deepEqual((await store.taken(date, 1))[date], [])
+  assert.deepEqual((await store.busy(date, 1))[date], { arm: [], machine: [], bowl: [] })
   const late = (await post('/bookings', { ...good, date: today, hours: [14], phone: '9000000001' })).body
   assert.equal((await post('/bookings/cancel', { ref: late.ref, phone: '9000000001' })).status, 409)
 })
@@ -81,20 +146,20 @@ test('a player finds and cancels a booking, and the slot is free again', async (
 test('public availability holds no personal details', async () => {
   const raw = await (await fetch(`${base}/availability`)).text()
   assert.ok(!raw.includes('Captain') && !raw.includes('98765'))
-  assert.equal(Object.keys(JSON.parse(raw).taken).length, 14)
+  assert.equal(Object.keys(JSON.parse(raw).busy).length, 14)
 })
 
 test('owner pages need the password', async () => {
   time += 601_000
   assert.equal((await fetch(`${base}/owner/day`)).status, 401)
-  assert.equal((await post('/owner/block', { date: today, hour: 22 })).status, 401)
+  assert.equal((await post('/owner/block', { date: today, begins: 1320, mins: 60 })).status, 401)
   assert.equal((await post('/owner/login', { password: 'wrong' })).status, 401)
   const login = await post('/owner/login', { password: 'test-only' })
   assert.match(login.headers.get('set-cookie')!, /HttpOnly; SameSite=Strict/)
   cookie = login.headers.get('set-cookie')!.split(';')[0]
-  assert.equal((await post('/owner/block', { date: today, hour: 22 })).status, 200)
+  assert.equal((await post('/owner/block', { date: today, begins: 1320, mins: 60 })).status, 200)
   assert.equal((await post('/bookings', { ...good, date: today, hours: [22] })).status, 409)
-  assert.equal((await post('/owner/unblock', { date: good.date, hour: 19 })).body.ok, false) // a booking is not a block
+  assert.equal((await post('/owner/unblock', { date: good.date, begins: 1140, mins: 60 })).body.ok, false) // a booking is not a block
   // The dashboard: every booking, whatever its day, and search
   const get = async (path: string, headers = {}) => { const res = await fetch(base + path, { headers }); return { status: res.status, body: await res.json() } }
   assert.equal((await get('/owner/overview')).status, 401)
@@ -103,7 +168,7 @@ test('owner pages need the password', async () => {
   const far = (await post('/bookings', { ...good, date: addDays(today, 9), hours: [18, 19], name: '100% Zed', phone: '9111122222' })).body
   const { latest, days } = (await get('/owner/overview', { cookie })).body
   assert.equal(latest[0].ref, far.ref)
-  assert.deepEqual(days[9], { date: addDays(today, 9), bookings: 1, hours: 2, amount: far.amount, due: far.amount, closed: 0 })
+  assert.deepEqual(days[9], { date: addDays(today, 9), bookings: 1, mins: 120, amount: far.amount, due: far.amount, busy: 360 })
   assert.equal(days[2].bookings, 0) // that one was cancelled
   const search = async (words: string) => (await post('/owner/search', { words })).body.found.map((b: { ref: string }) => b.ref)
   for (const words of ['zed', '100%', '+91 91111 22222', far.ref.toLowerCase()]) assert.deepEqual(await search(words), [far.ref], words)

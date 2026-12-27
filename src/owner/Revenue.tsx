@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { rupees } from '../../shared/venue'
 import { call, messageOf } from '../lib/api'
 import { Money } from './Money'
-import { addUp, noSum, plural, shortDate, type Overview, type Sum } from './shared'
+import { addUp, hoursOf, noSum, plural, shortDate, type Overview, type Sum } from './shared'
 
 /** `month` is 1 to 12, or null for the whole year. */
 export type Period = { year: number; month: number | null }
@@ -73,7 +73,7 @@ export function Revenue({ period, setPeriod, overview, goToDay }: { period: Peri
   const open = (row: Row) => (month ? goToDay(row.key) : setPeriod({ year, month: Number(row.key) }))
 
   const save = () => {
-    const lines = [[month ? 'Date' : 'Month', 'Bookings', 'Hours', 'Revenue', 'Collected', 'To collect'], ...rows.map((row) => [month ? row.key : row.name, row.bookings, row.hours, row.amount, row.paid, row.amount - row.paid]), ['Total', total.bookings, total.hours, total.amount, total.paid, total.amount - total.paid]]
+    const lines = [[month ? 'Date' : 'Month', 'Bookings', 'Hours', 'Revenue', 'Collected', 'To collect'], ...rows.map((row) => [month ? row.key : row.name, row.bookings, hoursOf(row.mins), row.amount, row.paid, row.amount - row.paid]), ['Total', total.bookings, hoursOf(total.mins), total.amount, total.paid, total.amount - total.paid]]
     const link = document.createElement('a')
     link.href = URL.createObjectURL(new Blob([lines.map((line) => line.join(',')).join('\r\n')], { type: 'text/csv' }))
     link.download = `vohra-firehawks-revenue-${month ? `${year}-${two(month)}` : year}.csv`
@@ -108,7 +108,7 @@ export function Revenue({ period, setPeriod, overview, goToDay }: { period: Peri
           <div><dt><i data-key="paid" />Collected</dt><dd><Money value={total.paid} /></dd></div>
           <div><dt><i data-key="due" />To collect</dt><dd><Money value={total.amount - total.paid} /></dd></div>
           <div><dt>Bookings</dt><dd>{total.bookings.toLocaleString('en-IN')}</dd></div>
-          <div><dt>Hours booked</dt><dd>{total.hours.toLocaleString('en-IN')}</dd></div>
+          <div><dt>Hours booked</dt><dd>{hoursOf(total.mins).toLocaleString('en-IN')}</dd></div>
         </dl>
       </div>
 
@@ -139,7 +139,7 @@ export function Revenue({ period, setPeriod, overview, goToDay }: { period: Peri
           </div>
         </div>
         <div className="chosen" aria-live="polite">
-          <p><b>{chosen.name}</b><span>{rupees(chosen.amount)} from {plural(chosen.bookings, 'booking')}, {plural(chosen.hours, 'hour')}</span></p>
+          <p><b>{chosen.name}</b><span>{rupees(chosen.amount)} from {plural(chosen.bookings, 'booking')}, {plural(hoursOf(chosen.mins), 'hour')}</span></p>
           <button type="button" className="button small quiet" onClick={() => open(chosen)}>Open this {unit}</button>
         </div>
       </div>
@@ -152,12 +152,12 @@ export function Revenue({ period, setPeriod, overview, goToDay }: { period: Peri
             {rows.filter((row) => row.bookings || row.when === 'now').map((row) => (
               <tr key={row.key} onClick={() => open(row)}>
                 <th scope="row"><button type="button">{row.name}</button>{row.when === 'now' && <em>{month ? 'Today' : 'This month'}</em>}</th>
-                <td>{row.bookings}</td><td>{row.hours}</td><td>{rupees(row.paid)}</td><td>{rupees(row.amount - row.paid)}</td><td><b>{rupees(row.amount)}</b></td>
+                <td>{row.bookings}</td><td>{hoursOf(row.mins)}</td><td>{rupees(row.paid)}</td><td>{rupees(row.amount - row.paid)}</td><td><b>{rupees(row.amount)}</b></td>
               </tr>
             ))}
             {!total.bookings && <tr className="none"><td colSpan={6}>No bookings in {title}.</td></tr>}
           </tbody>
-          <tfoot><tr><th scope="row">Total</th><td>{total.bookings}</td><td>{total.hours}</td><td>{rupees(total.paid)}</td><td>{rupees(total.amount - total.paid)}</td><td><b>{rupees(total.amount)}</b></td></tr></tfoot>
+          <tfoot><tr><th scope="row">Total</th><td>{total.bookings}</td><td>{hoursOf(total.mins)}</td><td>{rupees(total.paid)}</td><td>{rupees(total.amount - total.paid)}</td><td><b>{rupees(total.amount)}</b></td></tr></tfoot>
         </table>
       </div>
       <p className="fine">Revenue is counted on the day of play, so games booked for later in {month ? 'the month' : 'the year'} are included. Cancelled bookings are not. “Collected” is what you marked as paid.</p>

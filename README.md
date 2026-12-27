@@ -18,7 +18,7 @@ The owner password is `OWNER_PASSWORD` in `.env`. The server makes a random one 
 
 | What | Where |
 | --- | --- |
-| Hours, prices, days ahead, cancelling rule | `shared/venue.ts` |
+| Hours, prices, days ahead, cancelling rule, and the nets: overs, price, minutes per over | `shared/venue.ts` |
 | Phone, address, map link, Instagram | `src/content/site.ts` (`contact`) |
 | PlayStation setup: console, setups, price, hours | `src/content/site.ts` (`lounge`). Empty entries stay off the page |
 | Games on the lounge screen | `lounge.games` in the same file: `name`, `line`, and `film` (the picture: `football`, `city` or `quest`) |
@@ -45,12 +45,15 @@ Run `npm run build` and restart after a change.
 `src/owner.tsx` holds the page; its three parts are in `src/owner`: `DayBoard` (slots), `Revenue` and `Records` (bookings). `BookingSheet` is the panel on the side.
 
 - Revenue is the amount of every booking that is not cancelled, counted on the day of play. "Collected" is the part ticked as paid.
-- The owner can book for a walk-in or a caller: hours that have started, past days, more than four hours, another price, no phone number. Such a booking has `source` "owner" and does not ring.
+- The owner can book for a walk-in or a caller: hours that have started, past days, more than four hours, another price, no phone number. The day board has a lane for each net: tap free time to book or close it. Such a booking has `source` "owner" and does not ring.
 - Unpaid games are the ones that have started and are not ticked as paid, however long ago.
 
 ## How booking works
 
-- Every hour of a day can be in the database once (`slots` has the primary key date + hour), so two teams cannot get the same slot, even when they press Book together.
+- The whole turf is sold by the hour and takes all three nets. A net is sold by overs: 10 cost ₹200, 20 cost ₹350, and every further 5 cost ₹75 (`venue.nets`).
+- Overs become minutes: 2.5 for each over, and 5 to change over. So 10 overs keep a net for 30 minutes and 20 for 55, and the next player starts right after.
+- The website offers start times that leave no gap too short for 10 overs (`startsFor`), unless nothing else fits.
+- Time is kept in pieces of five minutes. Each piece of each net can be in the database once (`pieces` has the primary key date + net + minute), so two people cannot get the same time, even when they press Book together.
 - Prices are worked out on the server. Payment is at the turf; the owner ticks bookings as paid.
 - The server sends no messages. The owner page looks for new bookings every 10 seconds, whatever day they are for, and rings if alerts are on. It has to be open for that.
 - Bookings hold names and phone numbers. They are in `data/bookings.db`, or in Turso when that is set: back them up and keep them private.
@@ -65,6 +68,8 @@ To set it up:
 2. SQL Editor: paste `supabase/setup.sql` and press Run.
 3. SQL Editor, in a new query: `select turf.set_password('your owner password');` with 10 characters or more. This is also how to change it later.
 4. Project Settings > API Keys: put the project URL and the publishable key in `src/content/cloud.ts`, and push.
+
+The first run after the nets got their own times moves the old hours over (`turf.slots` to `turf.pieces`). Do it before the new website goes live.
 
 After a change in `shared/venue.ts` (prices, hours, rules), run `node scripts/setup-sql.ts` and then step 2 again. Bookings stay.
 

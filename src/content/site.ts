@@ -57,7 +57,7 @@ export const plays: { format: Format; label: string; players: string; hours: num
   },
   {
     format: 'Net practice', label: 'Net practice', players: '2 to 6 players', hours: 1,
-    text: 'One batter, a queue of bowlers and no scoreboard. An hour gives everyone a proper go with bat and ball.',
+    text: 'One net, no scoreboard. Say how many overs you want to face, and pay for those.',
     dots: [[258, 92, 'bat'], [82, 118, 'wait'], [74, 96, 'bowl'], [54, 96, 'wait'], [36, 96, 'wait'], [180, 150, 'field'], [180, 50, 'field'], [20, 96, 'wait'], [20, 96, 'wait'], [20, 96, 'wait'], [20, 96, 'wait'], [20, 96, 'wait']],
   },
   {

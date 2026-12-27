@@ -1,12 +1,13 @@
-import { Refusal, readOwnBooking, readSlot, text, type Body } from '../../shared/booking.ts'
-import { addDays, hourAt, isDate, todayAt, venue } from '../../shared/venue.ts'
+import { Refusal, readOwnBooking, readSlot, text, type Body, type Slot } from '../../shared/booking.ts'
+import { PIECE, addDays, isDate, joined, minuteAt, netsOf, todayAt, venue, type Busy, type Kind, type Net } from '../../shared/venue.ts'
 import type { Booking } from './api.ts'
 
 /**
  * The owner page on GitHub Pages, where there is no server. It answers the same requests as server/api.ts,
  * but keeps the bookings in this browser, locked with the owner's password (AES-GCM, key from PBKDF2).
  */
-type Kept = { bookings: Booking[]; closed: { date: string; hour: number }[] }
+type Piece = { date: string; net: Net; at: number }
+type Kept = { bookings: Booking[]; closed: Piece[] }
 type Box = { app: 'vohra-firehawks'; salt: string; iv: string; data: string }
 
 const BOX = 'vf-panel'
@@ -26,12 +27,20 @@ async function keyFrom(password: string, salt: string) {
 }
 const cipher = (key: string) => crypto.subtle.importKey('raw', toBytes(key), 'AES-GCM', false, ['encrypt', 'decrypt'])
 
+const piecesOf = ({ date, net, begins, mins }: { date: string; net: Kind; begins: number; mins: number }): Piece[] =>
+  netsOf(net).flatMap((one) => Array.from({ length: mins / PIECE }, (_, i) => ({ date, net: one, at: begins + i * PIECE })))
+/** In boxes from before the nets had their own times, everything is an hour of the whole turf. */
+const upToDate = ({ bookings, closed }: { bookings: (Booking & { start: number; hours: number })[]; closed: (Piece | { date: string; hour: number })[] }): Kept => ({
+  bookings: bookings.map((b) => (b.net ? b : { ...b, net: 'turf', overs: 0, begins: b.start * 60, mins: b.hours * 60 })),
+  closed: closed.flatMap((one) => ('hour' in one ? piecesOf({ date: one.date, net: 'turf', begins: one.hour * 60, mins: 60 }) : one)),
+})
+
 async function open(key: string | null): Promise<Kept> {
   const box = readBox()
   if (!box || !key) throw new Refusal(401, 'Please sign in.')
   try {
     const plain = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: toBytes(box.iv) }, await cipher(key), toBytes(box.data))
-    return JSON.parse(new TextDecoder().decode(plain))
+    return upToDate(JSON.parse(new TextDecoder().decode(plain)))
   } catch {
     throw new Refusal(401, 'That password is not right.')
   }
@@ -59,18 +68,19 @@ export async function restore(file: Blob) {
 }
 
 const newest = (a: Booking, b: Booking) => (a.created < b.created ? 1 : a.created > b.created ? -1 : 0)
-const lastPlayed = (a: Booking, b: Booking) => (a.date === b.date ? b.start - a.start || newest(a, b) : a.date < b.date ? 1 : -1)
+const lastPlayed = (a: Booking, b: Booking) => (a.date === b.date ? b.begins - a.begins || newest(a, b) : a.date < b.date ? 1 : -1)
 const sumOf = (bookings: Booking[]) => ({
   bookings: bookings.length,
-  hours: bookings.reduce((sum, b) => sum + b.hours, 0),
+  mins: bookings.reduce((sum, b) => sum + b.mins, 0),
   amount: bookings.reduce((sum, b) => sum + b.amount, 0),
   paid: bookings.reduce((sum, b) => sum + (b.paid ? b.amount : 0), 0),
 })
-const covers = (b: Booking, date: string, hour: number) => b.status === 'confirmed' && b.date === date && hour >= b.start && hour < b.start + b.hours
+const overlap = (a: Slot, b: Slot) => a.date === b.date && a.begins < b.begins + b.mins && b.begins < a.begins + a.mins && netsOf(a.net).some((net) => netsOf(b.net).includes(net))
+const inside = (piece: Piece, slot: Slot) => piece.date === slot.date && netsOf(slot.net).includes(piece.net) && piece.at >= slot.begins && piece.at < slot.begins + slot.mins
 
 function look(path: string, query: URLSearchParams, body: Body, { bookings, closed }: Kept, now: number) {
   const today = todayAt(now)
-  const hour = hourAt(now)
+  const minute = minuteAt(now)
   const going = bookings.filter((b) => b.status === 'confirmed')
   const between = (from: string, to: string) => going.filter((b) => b.date >= from && b.date <= to)
   if (path === '/owner/day') {
@@ -78,19 +88,19 @@ function look(path: string, query: URLSearchParams, body: Body, { bookings, clos
     if (!isDate(date)) throw new Refusal(400, 'That is not a date.')
     return {
       date,
-      bookings: bookings.filter((b) => b.date === date).sort((a, b) => a.start - b.start || -newest(a, b)),
-      blocked: closed.filter((slot) => slot.date === date).map((slot) => slot.hour).sort((a, b) => a - b),
+      bookings: bookings.filter((b) => b.date === date).sort((a, b) => a.begins - b.begins || -newest(a, b)),
+      closed: Object.fromEntries(venue.nets.ids.map((net) => [net, joined(closed.filter((piece) => piece.date === date && piece.net === net).map((piece) => piece.at).sort((a, b) => a - b))])) as Busy,
     }
   }
   if (path === '/owner/overview') {
-    const owed = going.filter((b) => !b.paid && b.amount > 0 && (b.date < today || (b.date === today && b.start <= hour))).sort(lastPlayed)
+    const owed = going.filter((b) => !b.paid && b.amount > 0 && (b.date < today || (b.date === today && b.begins <= minute))).sort(lastPlayed)
     return {
       today,
-      hour,
+      minute,
       latest: [...bookings].reverse().sort(newest).slice(0, 40),
       days: Array.from({ length: venue.daysAhead }, (_, i) => addDays(today, i)).map((date) => {
         const { paid, ...sum } = sumOf(between(date, date))
-        return { date, ...sum, due: sum.amount - paid, closed: closed.filter((slot) => slot.date === date).length }
+        return { date, ...sum, due: sum.amount - paid, busy: between(date, date).reduce((sum, b) => sum + b.mins * netsOf(b.net).length, 0) + closed.filter((piece) => piece.date === date).length * PIECE }
       }),
       sums: { today: sumOf(between(today, today)), month: sumOf(between(`${today.slice(0, 7)}-01`, `${today.slice(0, 7)}-31`)), year: sumOf(between(`${today.slice(0, 4)}-01-01`, `${today.slice(0, 4)}-12-31`)) },
       unpaid: { count: owed.length, amount: sumOf(owed).amount, list: owed.slice(0, 200) },
@@ -115,11 +125,10 @@ function look(path: string, query: URLSearchParams, body: Body, { bookings, clos
 /** Changes `kept` and returns the answer. */
 function change(path: string, body: Body, kept: Kept, now: number): unknown {
   const find = () => kept.bookings.find((b) => b.ref === body.ref)
-  const isClosed = (date: string, hour: number) => kept.closed.some((slot) => slot.date === date && slot.hour === hour)
-  const gone = (date: string, hour: number) => isClosed(date, hour) || kept.bookings.some((b) => covers(b, date, hour))
+  const gone = (slot: Slot) => kept.closed.some((piece) => inside(piece, slot)) || kept.bookings.some((b) => b.status === 'confirmed' && overlap(b, slot))
   if (path === '/owner/bookings') {
     const wanted = readOwnBooking(body, now)
-    if (Array.from({ length: wanted.hours }, (_, i) => wanted.start + i).some((hour) => gone(wanted.date, hour))) throw new Refusal(409, 'One of those hours was just booked or is closed. Pick again.', 'hours')
+    if (gone(wanted)) throw new Refusal(409, 'That time was just booked or is closed. Pick again.', 'time')
     let ref = ''
     do ref = `VF-${Array.from(random(6), (byte) => LETTERS[byte % LETTERS.length]).join('')}`
     while (kept.bookings.some((b) => b.ref === ref))
@@ -128,15 +137,16 @@ function change(path: string, body: Body, kept: Kept, now: number): unknown {
     return booking
   }
   if (path === '/owner/block') {
-    const [date, hour] = readSlot(body)
-    if (gone(date, hour)) throw new Refusal(409, 'That hour is already booked or closed.')
-    kept.closed.push({ date, hour })
+    const slot = readSlot(body)
+    if (gone(slot)) throw new Refusal(409, 'Some of that time is already booked or closed.')
+    kept.closed.push(...piecesOf(slot))
     return { ok: true }
   }
   if (path === '/owner/unblock') {
-    const [date, hour] = readSlot(body)
-    const ok = isClosed(date, hour)
-    kept.closed = kept.closed.filter((slot) => slot.date !== date || slot.hour !== hour)
+    const slot = readSlot(body)
+    const left = kept.closed.filter((piece) => !inside(piece, slot))
+    const ok = left.length < kept.closed.length
+    kept.closed = left
     return { ok }
   }
   const booking = find()

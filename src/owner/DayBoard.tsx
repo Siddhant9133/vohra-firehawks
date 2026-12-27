@@ -1,45 +1,43 @@
-import { useEffect, useState } from 'react'
-import { addDays, allHours, clock, longDate, priceOf, rupees, totalOf } from '../../shared/venue'
+import { addDays, clock, closesAt, kindNames, longDate, netsOf, opensAt, rupees, timeOf, venue, type Range } from '../../shared/venue'
 import { span } from '../lib/useBooking'
 import { Money } from './Money'
-import { plural, shortDate, type Act, type Day, type Overview, type Sheet } from './shared'
+import { busyOf, plural, shortDate, type Act, type Day, type Overview, type Sheet } from './shared'
 
-const parts = [['Morning', 6, 12], ['Afternoon', 12, 18], ['Evening', 18, 24]] as const
+const nets = venue.nets.ids
+/** All the minutes that can be sold in a day, on all the nets. */
+const WHOLE_DAY = (closesAt - opensAt) * nets.length
 type Props = { date: string; setDate: (date: string) => void; day: Day | null; overview: Overview; show: (sheet: Sheet) => void; act: Act }
 
-/** One day of the turf, hour by hour. Free hours can be picked, booked ones open. */
-export function DayBoard({ date, setDate, day, overview, show, act }: Props) {
-  const { today, hour: nowHour } = overview
-  const [picked, setPicked] = useState<number[]>([])
-  useEffect(() => setPicked([]), [date])
+const place = (from: number, to: number) => ({ '--from': (from - opensAt) / 60, '--long': (to - from) / 60 }) as React.CSSProperties
+/** The free time of a net, cut at the half hours. A short bit after a booking stays with what follows, so that a tap on it starts right there. */
+function freeBits(taken: Range[]) {
+  const bits: Range[] = []
+  let at: number = opensAt
+  for (const [start, end] of [...taken, [closesAt, closesAt] as Range]) {
+    while (at < start) {
+      const half = Math.ceil((at + 30) / 30) * 30
+      const to = start - half < 15 ? start : Math.min(start, half)
+      bits.push([at, to])
+      at = to
+    }
+    at = Math.max(at, end)
+  }
+  return bits
+}
 
+/** One day, with a lane for each net. Free time can be booked with a tap, booked time opens. A match lies over all the lanes. */
+export function DayBoard({ date, setDate, day, overview, show, act }: Props) {
+  const { today, minute } = overview
   const ready = day?.date === date
   const live = ready ? day.bookings.filter((b) => b.status === 'confirmed') : []
   const off = ready ? day.bookings.filter((b) => b.status === 'cancelled') : []
-  const at = (hour: number) => live.find((b) => hour >= b.start && hour < b.start + b.hours)
-  const closed = (hour: number) => ready && day.blocked.includes(hour)
-  // What somebody else booked in the meantime drops out
-  const chosen = picked.every((hour) => !at(hour) && !closed(hour)) ? picked : []
-  const booked = live.reduce((sum, b) => sum + b.hours, 0)
+  const busy = ready ? busyOf(day) : null
+  const used = live.reduce((sum, b) => sum + b.mins * netsOf(b.net).length, 0)
   const total = live.reduce((sum, b) => sum + b.amount, 0)
   const paid = live.reduce((sum, b) => sum + (b.paid ? b.amount : 0), 0)
   const isToday = date === today
-  const on = isToday ? at(nowHour) : undefined
-  const next = isToday ? live.find((b) => b.start > nowHour) : undefined
-
-  const pick = (hour: number) => {
-    const [first, last] = [chosen[0], chosen.at(-1)!]
-    if (!chosen.length) setPicked([hour])
-    else if (hour === last) setPicked(chosen.slice(0, -1))
-    else if (hour === first) setPicked(chosen.slice(1))
-    else if (hour === last + 1) setPicked([...chosen, hour])
-    else if (hour === first - 1) setPicked([hour, ...chosen])
-    else setPicked([hour])
-  }
-  const close = async () => {
-    for (const hour of chosen) if (!(await act('/owner/block', { date, hour }))) return
-    setPicked([])
-  }
+  const on = isToday ? live.filter((b) => b.begins <= minute && b.begins + b.mins > minute) : []
+  const next = isToday ? live.find((b) => b.begins > minute) : undefined
 
   return (
     <section className="day" aria-labelledby="day-title">
@@ -48,7 +46,7 @@ export function DayBoard({ date, setDate, day, overview, show, act }: Props) {
           <button key={d.date} type="button" aria-pressed={d.date === date} onClick={() => setDate(d.date)}>
             <span>{d.date === today ? 'Today' : shortDate(d.date, { weekday: 'short' })}</span>
             <b>{shortDate(d.date, { day: 'numeric' })}</b>
-            <i style={{ '--full': (d.hours + d.closed) / allHours.length } as React.CSSProperties} />
+            <i style={{ '--full': d.busy / WHOLE_DAY } as React.CSSProperties} />
             <span>{d.amount ? rupees(d.amount) : 'Free'}</span>
           </button>
         ))}
@@ -58,9 +56,9 @@ export function DayBoard({ date, setDate, day, overview, show, act }: Props) {
         <div>
           <h1 id="day-title">{isToday && 'Today, '}{longDate(date)}</h1>
           <p>
-            {isToday && <><span className="live" data-on={on ? '' : undefined} />{on ? `${on.name} is on until ${clock(on.start + on.hours)}. ` : nowHour >= 6 ? 'The turf is free right now. ' : 'The turf opens at 6 AM. '}{next && `Next: ${next.name} at ${clock(next.start)}.`}</>}
+            {isToday && <><span className="live" data-on={on.length ? '' : undefined} />{on.length ? `${on.map((b) => `${b.name} until ${timeOf(b.begins + b.mins)}`).join(', ')}. ` : minute >= opensAt ? 'Nobody is on right now. ' : `Opens at ${timeOf(opensAt)}. `}{next && `Next: ${next.name} at ${timeOf(next.begins)}.`}</>}
             {date < today && 'This day is over. You can still mark games as paid or add one you missed.'}
-            {date > today && (booked ? `${allHours.length - booked - (ready ? day.blocked.length : 0)} hours are still free.` : 'Nothing is booked yet.')}
+            {date > today && (live.length ? `${plural(live.length, 'booking')} so far.` : 'Nothing is booked yet.')}
           </p>
         </div>
         <div className="jump">
@@ -75,51 +73,38 @@ export function DayBoard({ date, setDate, day, overview, show, act }: Props) {
         <div><dt>Revenue this day</dt><dd><Money value={total} /></dd></div>
         <div><dt><i data-key="paid" />Collected</dt><dd><Money value={paid} /></dd></div>
         <div><dt><i data-key="due" />To collect</dt><dd><Money value={total - paid} /></dd></div>
-        <div><dt>Hours booked</dt><dd>{booked}<small> of {allHours.length}</small></dd></div>
+        <div><dt>Nets in use</dt><dd>{Math.round((used / WHOLE_DAY) * 100)}<small> % of the day</small></dd></div>
       </dl>
 
-      <div className="slots" aria-busy={!ready}>
-        {parts.map(([name, from, to]) => (
-          <div key={name} className="slots-part">
-            <h2>{name}</h2>
-            <div>
-              {allHours.filter((hour) => hour >= from && hour < to).map((hour) => {
-                const booking = at(hour)
-                const time = `${clock(hour)} to ${clock(hour + 1)}`
-                const mark = { 'data-now': (isToday && hour === nowHour) || undefined, 'data-past': date < today || (isToday && hour < nowHour) || undefined }
-                if (booking)
-                  return (
-                    <button key={hour} type="button" className="slot" data-kind="booked" {...mark} data-paid={booking.paid === 1 || undefined} data-more={hour > booking.start || undefined} aria-label={`${time}: ${booking.name}, ${booking.paid ? 'paid' : 'not paid'}. Open booking`} onClick={() => show({ kind: 'view', booking })}>
-                      <span>{clock(hour)}</span><b>{booking.name}</b>
-                      <small>{hour > booking.start ? 'Same booking' : `${rupees(booking.amount)} ${booking.paid ? 'paid' : 'due'}`}</small>
-                    </button>
-                  )
-                if (closed(hour))
-                  return (
-                    <button key={hour} type="button" className="slot" data-kind="closed" {...mark} aria-label={`${time}: closed by you. Open it again`} onClick={() => void act('/owner/unblock', { date, hour }, `${clock(hour)} is open again.`)}>
-                      <span>{clock(hour)}</span><b>Closed</b><small>Tap to open</small>
-                    </button>
-                  )
-                return (
-                  <button key={hour} type="button" className="slot" data-kind="free" {...mark} disabled={!ready} aria-pressed={chosen.includes(hour)} aria-label={`${time}: free, ${rupees(priceOf(date, hour))}`} onClick={() => pick(hour)}>
-                    <span>{clock(hour)}</span><b>{chosen.includes(hour) ? 'Picked' : 'Free'}</b><small>{rupees(priceOf(date, hour))}</small>
-                  </button>
-                )
-              })}
+      <p className="board-hint">Tap free time on a net to book it for someone or to close it. Tap a booking to open it.</p>
+      <div className="board" aria-busy={!ready} style={{ '--hours': (closesAt - opensAt) / 60 } as React.CSSProperties}>
+        <div className="board-names"><span />{nets.map((net) => <h2 key={net}>{kindNames[net]}</h2>)}</div>
+        <div className="board-day">
+          <div className="board-clock" aria-hidden="true">{Array.from({ length: venue.closes - venue.opens }, (_, i) => <span key={i} style={place(opensAt + i * 60, opensAt + i * 60)}>{clock(venue.opens + i)}</span>)}</div>
+          {nets.map((net) => (
+            <div key={net} className="lane" role="group" aria-label={kindNames[net]}>
+              {busy && freeBits(busy[net]).map(([from, to]) => (
+                <button key={from} type="button" className="free" style={place(from, to)} data-past={date < today || (isToday && to <= minute) || undefined} aria-label={`${kindNames[net]}, ${timeOf(from)}: free. Book it`} onClick={() => show({ kind: 'new', date, net, begins: from })}><span>+ {timeOf(from)}</span></button>
+              ))}
+              {ready && day.closed[net].map(([from, to]) => (
+                <button key={from} type="button" className="mark" data-kind="closed" style={place(from, to)} aria-label={`${kindNames[net]}, ${span(from, to - from)}: closed by you. Open it again`} onClick={() => void act('/owner/unblock', { date, net, begins: from, mins: to - from }, `${kindNames[net]}: ${span(from, to - from)} is open again.`)}>
+                  <b>Closed</b><small>Tap to open</small>
+                </button>
+              ))}
             </div>
+          ))}
+          <div className="board-games">
+            {live.map((b) => (
+              <button key={b.ref} type="button" className="mark" data-kind="booked" data-paid={b.paid === 1 || undefined} data-short={b.mins < 45 || undefined} style={{ ...place(b.begins, b.begins + b.mins), gridColumn: b.net === 'turf' ? '1 / -1' : `${nets.indexOf(b.net) + 1} / span 1` }}
+                aria-label={`${kindNames[b.net]}, ${span(b.begins, b.mins)}: ${b.name}, ${b.paid ? 'paid' : 'not paid'}. Open booking`} onClick={() => show({ kind: 'view', booking: b })}>
+                <b>{b.name}</b><small>{span(b.begins, b.mins)}</small><small>{b.net === 'turf' ? b.format : `${b.overs} overs`}, {rupees(b.amount)} {b.paid ? 'paid' : 'due'}</small>
+              </button>
+            ))}
           </div>
-        ))}
-      </div>
-      {off.length > 0 && <details className="off"><summary>{plural(off.length, 'cancelled booking')}</summary><ul>{off.map((b) => <li key={b.ref}><button type="button" onClick={() => show({ kind: 'view', booking: b })}>{span(b.start, b.hours)}, {b.name}, {b.ref}</button></li>)}</ul></details>}
-
-      {chosen.length > 0 && (
-        <div className="pickbar" role="region" aria-label="Picked hours">
-          <p><b>{span(chosen[0], chosen.length)}</b><span>{plural(chosen.length, 'hour')}, {rupees(totalOf(date, chosen))}</span></p>
-          <button type="button" className="button small" onClick={() => { show({ kind: 'new', date, hours: chosen }); setPicked([]) }}>Book for someone</button>
-          <button type="button" className="button small quiet" onClick={() => void close()}>Close {chosen.length === 1 ? 'hour' : 'hours'}</button>
-          <button type="button" className="button small quiet" onClick={() => setPicked([])}>Clear</button>
+          {isToday && minute >= opensAt && <i className="board-now" style={place(minute, minute)}><span>Now</span></i>}
         </div>
-      )}
+      </div>
+      {off.length > 0 && <details className="off"><summary>{plural(off.length, 'cancelled booking')}</summary><ul>{off.map((b) => <li key={b.ref}><button type="button" onClick={() => show({ kind: 'view', booking: b })}>{span(b.begins, b.mins)}, {b.name}, {b.ref}</button></li>)}</ul></details>}
     </section>
   )
 }

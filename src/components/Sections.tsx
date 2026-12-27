@@ -1,5 +1,5 @@
 import { useMemo, useRef, useState } from 'react'
-import { allHours, clock, isWeekend, rupees, venue, type Format } from '../../shared/venue'
+import { allHours, clock, isWeekend, lengthOf, netMinutes, netPrice, rupees, venue, type Format } from '../../shared/venue'
 import net from '../assets/net.webp'
 import { contact, online, plays, showcase } from '../content/site'
 import { goTo, type BookingState } from '../lib/useBooking'
@@ -22,7 +22,11 @@ export function Planner({ booking }: { booking: BookingState }) {
   const fits: Format = people <= 6 ? 'Net practice' : people <= 16 ? 'Friendly match' : people <= 26 ? 'Tournament' : 'Office or party game'
   const play = plays.find(({ format }) => format === (chosen ?? fits))!
   const hours = longer ?? play.hours
-  const total = rate(weekend, evening ? 19 : 9) * hours
+  // A few people do not need the whole turf: a net, by overs
+  const onNet = play.format === 'Net practice'
+  const overs = longer ?? 20
+  const { least, most, step } = venue.nets
+  const total = onNet ? netPrice(overs) : rate(weekend, evening ? 19 : 9) * hours
   const each = Math.ceil(total / people)
 
   // Two batters and a bowler first, then the field, then the bench
@@ -38,7 +42,11 @@ export function Planner({ booking }: { booking: BookingState }) {
     })
   }, [people, play])
 
-  const book = () => { booking.setFormat(play.format); goTo('book') }
+  const book = () => {
+    if (onNet) booking.choose(booking.kind === 'turf' ? venue.nets.ids[0] : booking.kind, overs)
+    else { booking.choose('turf'); booking.setFormat(play.format) }
+    goTo('book')
+  }
   return (
     <section id="play" className="play" aria-labelledby="play-title">
       <div className="wrap">
@@ -73,8 +81,13 @@ export function Planner({ booking }: { booking: BookingState }) {
           </figure>
           <div className="bill">
             <p className="bill-each" aria-live="polite"><b key={each}>{rupees(each)}</b> each</p>
-            <p className="bill-sum">{rupees(total)} for the whole turf, {hours} {hours === 1 ? 'hour' : 'hours'}</p>
+            <p className="bill-sum">{onNet ? `${rupees(total)} for one net, about ${lengthOf(netMinutes(overs))}` : `${rupees(total)} for the whole turf, ${hours} ${hours === 1 ? 'hour' : 'hours'}`}</p>
             <div className="bill-set">
+              {onNet ? <div className="steps" role="group" aria-label="Overs">
+                <button type="button" aria-label={`${step} overs less`} disabled={overs <= least} onClick={() => setLonger(overs - step)}>−</button>
+                <span>{overs} overs</span>
+                <button type="button" aria-label={`${step} overs more`} disabled={overs >= most} onClick={() => setLonger(overs + step)}>+</button>
+              </div> : <>
               <div className="steps" role="group" aria-label="Hours">
                 <button type="button" aria-label="One hour less" disabled={hours <= 1} onClick={() => setLonger(hours - 1)}>−</button>
                 <span>{hours} {hours === 1 ? 'hour' : 'hours'}</span>
@@ -82,8 +95,9 @@ export function Planner({ booking }: { booking: BookingState }) {
               </div>
               <div className="switch" role="group" aria-label="Day"><button type="button" aria-pressed={!weekend} onClick={() => setWeekend(false)}>Mon to Fri</button><button type="button" aria-pressed={weekend} onClick={() => setWeekend(true)}>Weekend</button></div>
               <div className="switch" role="group" aria-label="Time"><button type="button" aria-pressed={!evening} onClick={() => setEvening(false)}>Day</button><button type="button" aria-pressed={evening} onClick={() => setEvening(true)}>Evening</button></div>
+              </>}
             </div>
-            <button type="button" className="button" onClick={book}>Find a slot for {people}</button>
+            <button type="button" className="button" onClick={book}>{onNet ? 'Find a net' : 'Find a slot'} for {people}</button>
           </div>
           </div>
         </div>
@@ -99,10 +113,11 @@ export function GoodToKnow({ booking }: { booking: BookingState }) {
   const top = Math.max(...[...venue.rates.weekday, ...venue.rates.weekend].map(({ price }) => price))
   const answers = [
     ['How do I pay?', 'At the turf, before you play. You do not pay anything online when you book.'],
+    ['How long do the nets take?', `Ten overs keep a net for ${lengthOf(netMinutes(10))} and twenty for ${lengthOf(netMinutes(20))}, with a few minutes to change over. The next player starts right after you, so nobody waits for the hour.`],
     ['Can I cancel?', `Yes. Cancel online for free until ${venue.cancelHours} hours before your start, using your booking reference and mobile number. The slot opens up for another team straight away.`],
-    ['How far ahead can I book?', `Up to ${venue.daysAhead} days ahead, and up to ${venue.maxHours} hours in a row. For anything longer, make a second booking next to the first.`],
-    ['Does the price change with the number of players?', 'No. The price is for the whole turf, so it is the same for six players or sixteen.'],
-    ['When should we arrive?', 'Ten minutes early is enough to pad up and pick sides. Your time starts and ends on the hour, so the next team starts on time too.'],
+    ['How far ahead can I book?', `Up to ${venue.daysAhead} days ahead: the whole turf for up to ${venue.maxHours} hours in a row, or a net for up to ${venue.nets.most} overs. For anything longer, make a second booking next to the first.`],
+    ['Does the price change with the number of players?', 'No. A match pays for the whole turf, so it is the same for six players or sixteen. A net pays for its overs.'],
+    ['When should we arrive?', 'Ten minutes early is enough to pad up and pick sides. Please finish on time, so the next team starts on time too.'],
     ['What should we wear?', 'Turf shoes or any flat-soled sports shoes. Metal spikes tear the surface, so please leave those at home.'],
   ]
   return (
@@ -114,6 +129,7 @@ export function GoodToKnow({ booking }: { booking: BookingState }) {
             <div className="switch" role="group" aria-label="Day"><button type="button" aria-pressed={!weekend} onClick={() => setWeekend(false)}>Mon to Fri</button><button type="button" aria-pressed={weekend} onClick={() => setWeekend(true)}>Sat and Sun</button></div>
           </div>
           <p className="rates-now" aria-hidden="true"><b>{rupees(rate(weekend, hour))}</b> an hour at {clock(hour)}</p>
+          <p className="rates-nets">Only practising? A net is {rupees(netPrice(10))} for 10 overs and {rupees(netPrice(20))} for 20, at any time of the day.</p>
           <div className="bars" aria-hidden="true">
             {allHours.map((at) => <span key={at} data-on={at === hour || undefined} data-dear={rate(weekend, at) > Math.min(...allHours.map((one) => rate(weekend, one))) || undefined} style={{ '--tall': rate(weekend, at) / top, transitionDelay: `${(at - 6) * 14}ms` } as React.CSSProperties} onPointerEnter={() => setHour(at)} onPointerDown={() => setHour(at)}><i /><small>{at % 3 === 0 ? clock(at) : ''}</small></span>)}
           </div>

@@ -1,12 +1,18 @@
 import { randomInt } from 'node:crypto'
-import { addDays } from '../shared/venue.ts'
+import { inHours, type Slot } from '../shared/booking.ts'
+import { PIECE, addDays, joined, netsOf, venue, type Busy, type Kind, type Net } from '../shared/venue.ts'
 import type { Db, Statement } from './db.ts'
 
 export type Booking = {
   ref: string
   date: string
-  start: number
-  hours: number
+  /** The whole turf, or one of the nets */
+  net: Kind
+  /** 0 for the whole turf, which goes by the hour */
+  overs: number
+  /** Minute of the day */
+  begins: number
+  mins: number
   name: string
   phone: string
   team: string
@@ -20,25 +26,22 @@ export type Booking = {
   source: 'online' | 'owner'
 }
 export type NewBooking = Omit<Booking, 'ref' | 'status' | 'paid' | 'created' | 'source'> & Partial<Pick<Booking, 'paid' | 'source'>>
-export type Sum = { bookings: number; hours: number; amount: number; paid: number }
+export type Sum = { bookings: number; mins: number; amount: number; paid: number }
 
 // No 0/O or 1/I: people read these out over the phone
 const LETTERS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'
 const newRef = () => `VF-${Array.from({ length: 6 }, () => LETTERS[randomInt(LETTERS.length)]).join('')}`
 
-const SUMS = 'COUNT(*) AS bookings, COALESCE(SUM(hours), 0) AS hours, COALESCE(SUM(amount), 0) AS amount, COALESCE(SUM(CASE WHEN paid = 1 THEN amount END), 0) AS paid'
+const SUMS = 'COUNT(*) AS bookings, COALESCE(SUM(mins), 0) AS mins, COALESCE(SUM(amount), 0) AS amount, COALESCE(SUM(CASE WHEN paid = 1 THEN amount END), 0) AS paid'
 
 export type Store = Awaited<ReturnType<typeof openStore>>
 
-// The primary key of `slots` is what makes a double booking impossible:
-// an hour of a day can be in the table only once, whoever asks first.
 const TABLES: Statement[] = [
   [`CREATE TABLE IF NOT EXISTS bookings (
     ref TEXT PRIMARY KEY, date TEXT NOT NULL, start INTEGER NOT NULL, hours INTEGER NOT NULL,
     name TEXT NOT NULL, phone TEXT NOT NULL, team TEXT NOT NULL, format TEXT NOT NULL, players INTEGER NOT NULL,
     amount INTEGER NOT NULL, status TEXT NOT NULL DEFAULT 'confirmed', paid INTEGER NOT NULL DEFAULT 0, created TEXT NOT NULL
   )`],
-  ['CREATE TABLE IF NOT EXISTS slots (date TEXT NOT NULL, hour INTEGER NOT NULL, ref TEXT REFERENCES bookings(ref), PRIMARY KEY (date, hour))'],
   // Owner sign-ins, as fingerprints: a host that restarts by itself should not sign the owner out
   ['CREATE TABLE IF NOT EXISTS sessions (id TEXT PRIMARY KEY, until INTEGER NOT NULL)'],
   ['CREATE INDEX IF NOT EXISTS bookings_by_date ON bookings(date)'],
@@ -46,12 +49,30 @@ const TABLES: Statement[] = [
   ['CREATE INDEX IF NOT EXISTS bookings_by_created ON bookings(created)'],
 ]
 
+// The primary key of `pieces` is what makes a double booking impossible:
+// five minutes of a net can be in the table only once, whoever asks first.
+const PIECES: Statement = ['CREATE TABLE pieces (date TEXT NOT NULL, net TEXT NOT NULL, at INTEGER NOT NULL, ref TEXT REFERENCES bookings(ref), PRIMARY KEY (date, net, at))']
+const LATER = [['source', "TEXT NOT NULL DEFAULT 'online'"], ['net', "TEXT NOT NULL DEFAULT 'turf'"], ['overs', 'INTEGER NOT NULL DEFAULT 0'], ['begins', 'INTEGER NOT NULL DEFAULT 0'], ['mins', 'INTEGER NOT NULL DEFAULT 0']]
+
+/** Every piece of time from one minute to another, as a list for the database. */
+const piecesOf = (begins: number, mins: number) => JSON.stringify(Array.from({ length: mins / PIECE }, (_, i) => begins + i * PIECE))
+const take = ({ date, net, begins, mins }: Slot, ref: string | null): Statement =>
+  ['INSERT INTO pieces (date, net, at, ref) SELECT ?, n.value, p.value, ? FROM json_each(?) n, json_each(?) p', date, ref, JSON.stringify(netsOf(net)), piecesOf(begins, mins)]
+const isTaken = (error: unknown) => /UNIQUE constraint failed: pieces\./.test(error instanceof Error ? error.message : '')
+const busyFrom = (rows: { net: Net; at: number }[]) => Object.fromEntries(venue.nets.ids.map((net) => [net, joined(rows.filter((row) => row.net === net).map((row) => row.at))])) as Busy
+
 export async function openStore(db: Db) {
   await db.run(...TABLES)
-  // Databases from before the owner could book do not have this column yet
-  const [columns] = await db.run(["SELECT name FROM pragma_table_info('bookings')"])
-  if (!columns.rows.some((column) => column.name === 'source'))
-    await db.run(["ALTER TABLE bookings ADD COLUMN source TEXT NOT NULL DEFAULT 'online'"])
+  // Databases from before do not have these columns and this table yet. Everything in them is an hour of the whole turf
+  const [columns, tables] = await db.run(["SELECT name FROM pragma_table_info('bookings')"], ["SELECT name FROM sqlite_master WHERE type = 'table'"])
+  const missing = LATER.filter(([name]) => !columns.rows.some((column) => column.name === name))
+  const has = (name: string) => tables.rows.some((table) => table.name === name)
+  const changes: Statement[] = missing.map(([name, type]) => [`ALTER TABLE bookings ADD COLUMN ${name} ${type}`])
+  if (missing.length) changes.push(['UPDATE bookings SET begins = start * 60, mins = hours * 60 WHERE mins = 0'])
+  if (!has('pieces')) changes.push(PIECES)
+  if (!has('pieces') && has('slots'))
+    changes.push(['INSERT INTO pieces (date, net, at, ref) SELECT s.date, n.value, s.hour * 60 + p.value, s.ref FROM slots s, json_each(?) n, json_each(?) p', JSON.stringify(venue.nets.ids), piecesOf(0, 60)])
+  if (changes.length) await db.run(...changes)
 
   const all = async <T>(...statement: Statement) => (await db.run(statement))[0].rows as T[]
   const change = async (...statement: Statement) => (await db.run(statement))[0].changes > 0
@@ -60,40 +81,38 @@ export async function openStore(db: Db) {
   return {
     find,
 
-    /** The hours that are gone, for each of the days. */
-    async taken(from: string, days: number) {
+    /** The time that is gone on each net, for each of the days. */
+    async busy(from: string, days: number): Promise<Record<string, Busy>> {
       const dates = Array.from({ length: days }, (_, i) => addDays(from, i))
-      const taken: Record<string, number[]> = Object.fromEntries(dates.map((date) => [date, []]))
-      const rows = await all<{ date: string; hour: number }>('SELECT date, hour FROM slots WHERE date BETWEEN ? AND ? ORDER BY date, hour', dates[0], dates[days - 1])
-      for (const { date, hour } of rows) taken[date].push(hour)
-      return taken
+      const rows = await all<{ date: string; net: Net; at: number }>('SELECT date, net, at FROM pieces WHERE date BETWEEN ? AND ? ORDER BY date, net, at', dates[0], dates[days - 1])
+      return Object.fromEntries(dates.map((date) => [date, busyFrom(rows.filter((row) => row.date === date))]))
     },
 
-    /** Books every hour or none. Returns null when any of them is gone. */
+    /** Books all of the time or none. Returns null when any of it is gone. */
     async book(input: NewBooking): Promise<Booking | null> {
       for (let tries = 0; ; tries++) {
         const booking: Booking = { ...input, ref: newRef(), status: 'confirmed', paid: input.paid ?? 0, created: new Date().toISOString(), source: input.source ?? 'online' }
-        const { ref, date, start, hours, name, phone, team, format, players, amount, created, paid, source } = booking
+        const { ref, date, net, overs, begins, mins, name, phone, team, format, players, amount, created, paid, source } = booking
+        const { start, hours } = inHours(booking)
         try {
           await db.run(
-            [`INSERT INTO bookings (ref, date, start, hours, name, phone, team, format, players, amount, created, paid, source)
-              VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, ref, date, start, hours, name, phone, team, format, players, amount, created, paid, source],
-            ...Array.from({ length: hours }, (_, i): Statement => ['INSERT INTO slots (date, hour, ref) VALUES (?, ?, ?)', date, start + i, ref]),
+            [`INSERT INTO bookings (ref, date, start, hours, net, overs, begins, mins, name, phone, team, format, players, amount, created, paid, source)
+              VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, ref, date, start, hours, net, overs, begins, mins, name, phone, team, format, players, amount, created, paid, source],
+            take(booking, ref),
           )
           return booking
         } catch (error) {
-          const message = error instanceof Error ? error.message : ''
-          if (/UNIQUE constraint failed: slots\./.test(message)) return null
+          if (isTaken(error)) return null
           // The one in a billion chance of a reference that is in use: take another
-          if (tries < 3 && /UNIQUE constraint failed: bookings\.ref/.test(message)) continue
+          if (tries < 3 && /UNIQUE constraint failed: bookings\.ref/.test(error instanceof Error ? error.message : '')) continue
           throw error
         }
       }
     },
 
-    /** Keeps the booking on record as cancelled and puts its hours back on sale. */
+    /** Keeps the booking on record as cancelled and puts its time back on sale. */
     async cancel(ref: string) {
-      await db.run(["UPDATE bookings SET status = 'cancelled' WHERE ref = ?", ref], ['DELETE FROM slots WHERE ref = ?', ref])
+      await db.run(["UPDATE bookings SET status = 'cancelled' WHERE ref = ?", ref], ['DELETE FROM pieces WHERE ref = ?', ref])
       return find(ref)
     },
 
@@ -102,11 +121,11 @@ export async function openStore(db: Db) {
     },
 
     async day(date: string) {
-      const [slots, bookings] = await db.run(
-        ['SELECT hour FROM slots WHERE date = ? AND ref IS NULL ORDER BY hour', date],
-        ['SELECT * FROM bookings WHERE date = ? ORDER BY start, created', date],
+      const [closed, bookings] = await db.run(
+        ['SELECT net, at FROM pieces WHERE date = ? AND ref IS NULL ORDER BY net, at', date],
+        ['SELECT * FROM bookings WHERE date = ? ORDER BY begins, created', date],
       )
-      return { bookings: bookings.rows as Booking[], blocked: slots.rows.map((slot) => slot.hour as number) }
+      return { bookings: bookings.rows as Booking[], closed: busyFrom(closed.rows as { net: Net; at: number }[]) }
     },
 
     /** Finds bookings by part of a name, team, reference or phone number. */
@@ -116,29 +135,30 @@ export async function openStore(db: Db) {
       const phone = digits.length >= 4 ? like(digits.slice(-10)) : ''
       return all<Booking>(
         `SELECT * FROM bookings WHERE name LIKE ? ESCAPE '\\' OR team LIKE ? ESCAPE '\\' OR ref LIKE ? ESCAPE '\\'
-         OR (? <> '' AND phone LIKE ?) ORDER BY date DESC, start DESC, created DESC LIMIT ?`,
+         OR (? <> '' AND phone LIKE ?) ORDER BY date DESC, begins DESC, created DESC LIMIT ?`,
         like(words), like(words), like(words), phone, phone, count)
     },
 
     /** Everything on the front of the owner page, in one go. Money counts on the day of play, without cancelled bookings. */
-    async overview(today: string, hour: number, days: number) {
+    async overview(today: string, minute: number, days: number) {
       const [year, month] = [today.slice(0, 4), today.slice(0, 7)]
       const last = addDays(today, days - 1)
       const sum = (from: string, to: string): Statement => [`SELECT ${SUMS} FROM bookings WHERE status = 'confirmed' AND date BETWEEN ? AND ?`, from, to]
-      const owed = "FROM bookings WHERE status = 'confirmed' AND paid = 0 AND amount > 0 AND (date < ? OR (date = ? AND start <= ?))"
-      const [latest, perDay, closed, ofToday, ofMonth, ofYear, unpaid, list] = await db.run(
+      const owed = "FROM bookings WHERE status = 'confirmed' AND paid = 0 AND amount > 0 AND (date < ? OR (date = ? AND begins <= ?))"
+      const [latest, perDay, full, ofToday, ofMonth, ofYear, unpaid, list] = await db.run(
         ['SELECT * FROM bookings ORDER BY created DESC, rowid DESC LIMIT 40'],
         [`SELECT date, ${SUMS} FROM bookings WHERE status = 'confirmed' AND date BETWEEN ? AND ? GROUP BY date`, today, last],
-        ['SELECT date, COUNT(*) AS closed FROM slots WHERE ref IS NULL AND date BETWEEN ? AND ? GROUP BY date', today, last],
+        ['SELECT date, COUNT(*) AS pieces FROM pieces WHERE date BETWEEN ? AND ? GROUP BY date', today, last],
         sum(today, today), sum(`${month}-01`, `${month}-31`), sum(`${year}-01-01`, `${year}-12-31`),
-        [`SELECT COUNT(*) AS count, COALESCE(SUM(amount), 0) AS amount ${owed}`, today, today, hour],
-        [`SELECT * ${owed} ORDER BY date DESC, start DESC, created DESC LIMIT 200`, today, today, hour],
+        [`SELECT COUNT(*) AS count, COALESCE(SUM(amount), 0) AS amount ${owed}`, today, today, minute],
+        [`SELECT * ${owed} ORDER BY date DESC, begins DESC, created DESC LIMIT 200`, today, today, minute],
       )
       return {
         latest: latest.rows as Booking[],
         days: Array.from({ length: days }, (_, i) => addDays(today, i)).map((date) => {
-          const { bookings, hours, amount, paid } = (perDay.rows.find((row) => row.date === date) ?? { bookings: 0, hours: 0, amount: 0, paid: 0 }) as Sum
-          return { date, bookings, hours, amount, due: amount - paid, closed: Number(closed.rows.find((row) => row.date === date)?.closed ?? 0) }
+          const { bookings, mins, amount, paid } = (perDay.rows.find((row) => row.date === date) ?? { bookings: 0, mins: 0, amount: 0, paid: 0 }) as Sum
+          // `busy` counts the minutes that are gone on all the nets together, booked or closed
+          return { date, bookings, mins, amount, due: amount - paid, busy: Number(full.rows.find((row) => row.date === date)?.pieces ?? 0) * PIECE }
         }),
         sums: { today: ofToday.rows[0] as Sum, month: ofMonth.rows[0] as Sum, year: ofYear.rows[0] as Sum },
         // Games that have started and are not ticked as paid
@@ -155,9 +175,17 @@ export async function openStore(db: Db) {
       return { days: days.rows as (Sum & { date: string })[], ...(years.rows[0] as { first: string | null; last: string | null }) }
     },
 
-    /** Takes an hour off sale. False when it is already booked or blocked. */
-    block: (date: string, hour: number) => change('INSERT OR IGNORE INTO slots (date, hour, ref) VALUES (?, ?, NULL)', date, hour),
-    unblock: (date: string, hour: number) => change('DELETE FROM slots WHERE date = ? AND hour = ? AND ref IS NULL', date, hour),
+    /** Takes time off sale, all of it or none. False when some of it is already booked or closed. */
+    async block(slot: Slot) {
+      try {
+        return await change(...take(slot, null))
+      } catch (error) {
+        if (isTaken(error)) return false
+        throw error
+      }
+    },
+    unblock: ({ date, net, begins, mins }: Slot) =>
+      change('DELETE FROM pieces WHERE date = ? AND net IN (SELECT value FROM json_each(?)) AND at >= ? AND at < ? AND ref IS NULL', date, JSON.stringify(netsOf(net)), begins, begins + mins),
     setPaid: (ref: string, paid: boolean) => change('UPDATE bookings SET paid = ? WHERE ref = ?', paid ? 1 : 0, ref),
 
     async addSession(id: string, until: number, now: number) {

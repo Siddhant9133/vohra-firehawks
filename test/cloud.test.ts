@@ -85,6 +85,42 @@ test('customers: the database answers just like the server', async () => {
   await both('/availability')
 })
 
+test('nets: the database answers just like the server', async () => {
+  const net = { date: addDays(today, 8), net: 'arm', overs: 10, begins: 1080, name: 'Net Player', phone: '9222222221', team: '', players: 2 }
+  await both('/bookings', net)
+  assert.deepEqual((({ mins, amount }) => [mins, amount])((await both('/bookings', { ...net, overs: 20, begins: 1110 })).data), [55, 350])
+  await both('/bookings', { ...net, begins: 1165 })
+  await both('/bookings', { ...net, begins: 1160, phone: '9222222222' }) // an overlap
+  await both('/bookings', { ...net, net: 'bowl', begins: 1160, phone: '9222222222', format: 'Chess' }) // another net. What they play is known
+  await both('/bookings', { ...game, date: net.date, hours: [19], phone: '9222222223' }) // a match needs all of them
+  await both('/bookings', { ...game, date: net.date, hours: [21], phone: '9222222223' })
+  await both('/bookings', { ...net, net: 'machine', begins: 1290, phone: '9222222223' })
+  for (const change of [{ overs: 5 }, { overs: 12 }, { overs: 15 }, { overs: 25 }, { overs: 50 }, { overs: 55 }, { overs: '10' }, { overs: undefined }, { begins: 361 }, { begins: 355 }, { begins: 1415 }, { begins: 1410 }, { begins: '600' }, { begins: undefined }, { net: 'ps' }, { net: 7 }, { net: null }, { date: today, begins: 605 }, { players: 0 }])
+    await both('/bookings', { ...net, date: addDays(today, 9), begins: 600, phone: `9${String(visitor).padStart(9, '3')}`, ...change })
+  const { busy, taken } = (await both('/availability')).data
+  assert.deepEqual(busy[net.date], { arm: [[1080, 1195], [1260, 1320]], machine: [[1260, 1320]], bowl: [[1160, 1190], [1260, 1320]] })
+  assert.deepEqual(taken[net.date], [18, 19, 21])
+})
+
+test('a database from before keeps its bookings, its closed hours and what was free', async () => {
+  const old = new PGlite({ extensions: { pgcrypto } })
+  await old.exec(`create schema extensions; create role anon; create role authenticated; create schema turf;
+    create table turf.bookings (seq bigint generated always as identity, ref text primary key, date date not null, start int not null, hours int not null, name text not null, phone text not null, team text not null, format text not null,
+      players int not null, amount int not null, status text not null default 'confirmed', paid int not null default 0, created text not null, source text not null default 'online');
+    create table turf.slots (date date not null, hour int not null, ref text references turf.bookings(ref), constraint one_team_per_hour primary key (date, hour));
+    insert into turf.bookings (ref, date, start, hours, name, phone, team, format, players, amount, created) values ('VF-OLD222', '2027-01-08', 19, 2, 'Old', '9876543210', '', 'Friendly match', 12, 3000, '');
+    insert into turf.slots values ('2027-01-08', 19, 'VF-OLD222'), ('2027-01-08', 20, 'VF-OLD222'), ('2027-01-08', 9, null);`)
+  const busy = async () => (await old.query<{ busy: unknown }>("select turf.busy('2027-01-08', false) as busy")).rows[0].busy
+  const nets = (ranges: number[][]) => ({ arm: ranges, machine: ranges, bowl: ranges })
+  await old.exec(setupSql())
+  assert.deepEqual(await busy(), nets([[540, 600], [1140, 1260]]))
+  assert.deepEqual((await old.query('select net, overs, begins, mins from turf.bookings')).rows, [{ net: 'turf', overs: 0, begins: 1140, mins: 120 }])
+  await old.query("select turf.cancel('VF-OLD222')")
+  await old.exec(setupSql()) // running it again does not bring cancelled hours back
+  assert.deepEqual(await busy(), nets([[540, 600]]))
+  await old.close()
+})
+
 test('the owner: the database answers just like the server', async () => {
   await both('/owner/overview')
   assert.equal((await both('/owner/login', { password: 'wrong' })).status, 401)
@@ -98,16 +134,19 @@ test('the owner: the database answers just like the server', async () => {
   await both('/owner/bookings', { ...walkIn, date: '2027-01-02', name: '100% Zed', amount: 0 })
   await both('/owner/bookings', { ...walkIn, date: '2027-01-02', hours: [12], phone: '98765 43210', amount: null })
   for (const change of [{ amount: -1 }, { amount: 1.5 }, { amount: '900' }, { amount: 500_001 }, { phone: '12' }, { name: '' }, { hours: [] }, { hours: [6, 8] }, { date: '2030-01-01' }, { date: 'x' }, { players: 99 }]) await both('/owner/bookings', { ...walkIn, hours: [21], ...change })
-  const slot = { date: addDays(today, 4), hour: 12 }
+  const slot = { date: addDays(today, 4), begins: 720, mins: 60 }
   await both('/owner/block', slot)
   await both('/owner/block', slot)
-  await both('/owner/block', { ...slot, hour: 24 })
-  await both('/owner/block', { hour: 12 })
+  await both('/owner/block', { ...slot, begins: 1440 })
+  await both('/owner/block', { begins: 720, mins: 60 })
   await both('/bookings', { ...game, date: slot.date, hours: [11, 12], phone: '9111111111' })
-  await both('/owner/block', { ...slot, hour: 13 })
-  await both('/owner/unblock', { ...slot, hour: 13 })
-  await both('/owner/unblock', { ...slot, hour: 14 })
-  await both('/owner/unblock', { date: today, hour: 10 }) // a booking is not a block
+  await both('/owner/block', { ...slot, begins: 780 })
+  await both('/owner/unblock', { ...slot, begins: 780 })
+  await both('/owner/unblock', { ...slot, begins: 840 })
+  await both('/owner/unblock', { date: today, begins: 600, mins: 60 }) // a booking is not a block
+  for (const change of [{ net: 'arm' }, { net: 'arm', mins: 25 }, { net: 'ps' }, { mins: 0 }, { mins: 7 }, { begins: 1435, mins: 10 }, { begins: undefined }]) await both('/owner/block', { ...slot, begins: 900, ...change })
+  await both('/owner/unblock', { ...slot, net: 'arm', begins: 915, mins: 15 }) // the middle of it
+  await both('/owner/bookings', { ...walkIn, net: 'machine', overs: 30, begins: 605, amount: 450 })
   await both('/owner/paid', (s) => ({ ref: refs[1][s], paid: true }))
   await both('/owner/paid', { ref: 'VF-NONE22', paid: true })
   await both('/owner/cancel', (s) => ({ ref: refs[4][s] }))
@@ -124,7 +163,7 @@ test('visitors get no names, no tables and no second door', async () => {
   const open = JSON.stringify(await ask('/availability'))
   assert.ok(!/Captain|98765|Ravi/.test(open))
   for (const path of ['/owner/overview', '/owner/day', '/owner/search', '/owner/bookings', '/owner/paid', '/owner/cancel', '/owner/block']) for (const key of ['', 'x', "' or 1=1 --"]) assert.equal((await ask(path, {}, key)).status, 401, path)
-  for (const sql of ['select * from turf.bookings', 'select * from turf.owner', "select turf.set_password('taken over now')", 'select turf.overview()', 'delete from turf.slots'])
+  for (const sql of ['select * from turf.bookings', 'select * from turf.owner', "select turf.set_password('taken over now')", 'select turf.overview()', 'delete from turf.pieces'])
     for (const role of ['anon', 'authenticated']) await assert.rejects(db.transaction(async (tx) => { await tx.exec(`set local role ${role}`); await tx.query(sql) }), /permission denied/, sql)
   assert.ok(!JSON.stringify((await db.query('select * from turf.owner')).rows).includes('a good password'))
 })

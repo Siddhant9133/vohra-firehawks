@@ -9,7 +9,7 @@ import { createClient } from '@libsql/client'
 import { createApi } from '../server/api.ts'
 import { connect, onlineDb } from '../server/db.ts'
 import { openStore } from '../server/store.ts'
-import { addDays, startOf } from '../shared/venue.ts'
+import { addDays, startOf, takenHours } from '../shared/venue.ts'
 
 // Turso's own client, on a file instead of over the internet
 const today = '2027-01-06'
@@ -39,8 +39,8 @@ test('online: one team gets the slot, and an overlap leaves nothing behind', asy
   const send = await start()
   const answers = await Promise.all(Array.from({ length: 6 }, (_, i) => send('/bookings', { ...game, phone: `987654321${i}` })))
   assert.deepEqual(answers.map((a) => a.status).sort(), [201, 409, 409, 409, 409, 409])
-  assert.equal(await store.book({ date, start: 18, hours: 2, name: 'B', phone: '9', team: '', format: 'x', players: 1, amount: 1 }), null)
-  assert.deepEqual((await store.taken(date, 1))[date], [19, 20])
+  assert.equal(await store.book({ date, net: 'turf', overs: 0, begins: 1080, mins: 120, name: 'B', phone: '9', team: '', format: 'x', players: 1, amount: 1 }), null)
+  assert.deepEqual(takenHours((await store.busy(date, 1))[date]), [19, 20])
   assert.equal((await store.day(date)).bookings.length, 1)
 })
 
@@ -56,9 +56,9 @@ test('online: the owner page works, sees a change at once, and survives a restar
   assert.equal((await overview()).unpaid.count, 0)
   assert.equal((await send('/owner/search', { words: 'captain' }, { cookie })).body.found.length, 2)
   assert.equal((await send('/owner/revenue?year=2027', undefined, { cookie })).body.days.length, 2)
-  assert.equal((await send('/owner/block', { date, hour: 6 }, { cookie })).status, 200)
-  assert.equal((await send('/owner/block', { date, hour: 6 }, { cookie })).status, 409)
-  assert.equal((await send('/owner/unblock', { date, hour: 6 }, { cookie })).body.ok, true)
+  assert.equal((await send('/owner/block', { date, begins: 360, mins: 60 }, { cookie })).status, 200)
+  assert.equal((await send('/owner/block', { date, begins: 360, mins: 60 }, { cookie })).status, 409)
+  assert.equal((await send('/owner/unblock', { date, begins: 360, mins: 60 }, { cookie })).body.ok, true)
   await send('/owner/cancel', { ref: made.body.ref }, { cookie })
   assert.equal((await overview()).sums.month.amount, 3000)
 

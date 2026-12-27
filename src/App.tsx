@@ -21,7 +21,7 @@ export function App() {
         <Booking booking={booking} />
         <Tour />
         <Lounge booking={booking} />
-        <Nets />
+        <Nets booking={booking} />
         <Planner booking={booking} />
         <GoodToKnow booking={booking} />
         <Visit />

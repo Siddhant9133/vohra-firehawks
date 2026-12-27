@@ -1,7 +1,7 @@
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { Refusal, readBooking, readOwnBooking, readSlot, text, type Body } from '../shared/booking.ts'
-import { hourAt, isDate, mobile, startOf, todayAt, venue } from '../shared/venue.ts'
+import { isDate, minuteAt, mobile, momentOf, takenHours, todayAt, venue } from '../shared/venue.ts'
 import type { Booking, Store } from './store.ts'
 
 type Options = { store: Store; password: string; now?: () => number; trustProxy?: boolean; /** The header in which the host puts the visitor's address */ ipHeader?: string }
@@ -44,10 +44,10 @@ export function createApi({ store, password, now = Date.now, trustProxy = false,
   let version = 0
   let kept: { key: string; until: number; answer: Awaited<ReturnType<Store['overview']>> } | null = null
   async function overview() {
-    const [today, hour] = [todayAt(now()), hourAt(now())]
-    const key = `${today} ${hour} ${version}`
-    if (kept?.key !== key || kept.until < now()) kept = { key, until: now() + 300_000, answer: await store.overview(today, hour, venue.daysAhead) }
-    return { today, hour, ...kept.answer }
+    const [today, minute] = [todayAt(now()), minuteAt(now())]
+    const key = `${today} ${minute} ${version}`
+    if (kept?.key !== key || kept.until < now()) kept = { key, until: now() + 300_000, answer: await store.overview(today, minute, venue.daysAhead) }
+    return { today, minute, ...kept.answer }
   }
   /** Runs a change to the bookings, and lets the owner page see it. */
   async function changing<T>(work: Promise<T>) {
@@ -74,11 +74,15 @@ export function createApi({ store, password, now = Date.now, trustProxy = false,
     return booking
   }
   const canCancel = (booking: Booking) =>
-    booking.status === 'confirmed' && startOf(booking.date, booking.start) - now() >= venue.cancelHours * 3600_000
+    booking.status === 'confirmed' && momentOf(booking.date, booking.begins) - now() >= venue.cancelHours * 3600_000
   const forPlayer = (booking: Booking) => ({ ...booking, canCancel: canCancel(booking) })
 
   const routes: Record<string, (req: IncomingMessage, res: ServerResponse, body: Body, url: URL) => unknown> = {
-    'GET /api/availability': async () => ({ now: now(), taken: await store.taken(todayAt(now()), venue.daysAhead) }),
+    'GET /api/availability': async () => {
+      const busy = await store.busy(todayAt(now()), venue.daysAhead)
+      // `taken` is for pages from before the nets had their own times
+      return { now: now(), busy, taken: Object.fromEntries(Object.entries(busy).map(([date, nets]) => [date, takenHours(nets)])) }
+    },
     'POST /api/bookings': async (req, res, body) => {
       limit(req, 'book', 12)
       const wanted = readBooking(body, now())
@@ -87,7 +91,7 @@ export function createApi({ store, password, now = Date.now, trustProxy = false,
           throw new Refusal(409, `This number already has ${venue.maxPerPhone} upcoming bookings.`, 'phone')
         return changing(store.book(wanted))
       })
-      if (!booking) throw new Refusal(409, 'Someone just booked one of those hours. The list is updated, so please pick again.')
+      if (!booking) throw new Refusal(409, 'Someone just booked that time. The list is updated, so please pick again.')
       res.statusCode = 201
       return forPlayer(booking)
     },
@@ -142,7 +146,7 @@ export function createApi({ store, password, now = Date.now, trustProxy = false,
       await requireOwner(req)
       const wanted = readOwnBooking(body, now())
       const booking = await changing(store.book({ ...wanted, source: 'owner' }))
-      if (!booking) throw new Refusal(409, 'One of those hours was just booked or is closed. Pick again.', 'hours')
+      if (!booking) throw new Refusal(409, 'That time was just booked or is closed. Pick again.', 'time')
       res.statusCode = 201
       return booking
     },
@@ -154,12 +158,12 @@ export function createApi({ store, password, now = Date.now, trustProxy = false,
     },
     'POST /api/owner/block': async (req, _res, body) => {
       await requireOwner(req)
-      if (!(await changing(store.block(...readSlot(body))))) throw new Refusal(409, 'That hour is already booked or closed.')
+      if (!(await changing(store.block(readSlot(body))))) throw new Refusal(409, 'Some of that time is already booked or closed.')
       return { ok: true }
     },
     'POST /api/owner/unblock': async (req, _res, body) => {
       await requireOwner(req)
-      return { ok: await changing(store.unblock(...readSlot(body))) }
+      return { ok: await changing(store.unblock(readSlot(body))) }
     },
     'POST /api/owner/paid': async (req, _res, body) => {
       await requireOwner(req)

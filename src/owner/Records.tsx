@@ -3,7 +3,7 @@ import { rupees } from '../../shared/venue'
 import { showcase } from '../content/site'
 import { call, messageOf, type Booking } from '../lib/api'
 import { span } from '../lib/useBooking'
-import { madeAt, phoneText, plural, shortDate, type Act, type Overview, type Sheet } from './shared'
+import { madeAt, phoneText, plural, shortDate, whatOf, type Act, type Overview, type Sheet } from './shared'
 
 export type Filter = 'latest' | 'unpaid'
 type Props = { overview: Overview; filter: Filter; setFilter: (filter: Filter) => void; isNew: (booking: Booking) => boolean; news: number; markSeen: () => void; show: (sheet: Sheet) => void; act: Act }
@@ -43,8 +43,8 @@ export function Records({ overview, filter, setFilter, isNew, news, markSeen, sh
           {list.map((b) => (
             <li key={b.ref} data-new={isNew(b) || undefined} data-off={b.status === 'cancelled' || undefined}>
               <button type="button" className="record" onClick={() => show({ kind: 'view', booking: b })}>
-                <span><strong>{b.name}{b.team && `, ${b.team}`}</strong><small>{b.phone ? phoneText(b.phone) : 'No number'}</small></span>
-                <span>{shortDate(b.date, { weekday: 'short', day: 'numeric', month: 'short', year: b.date.slice(0, 4) === overview.today.slice(0, 4) ? undefined : 'numeric' })}<small>{span(b.start, b.hours)}</small></span>
+                <span><strong>{b.name}{b.team && `, ${b.team}`}</strong><small>{whatOf(b)}{b.phone && `, ${phoneText(b.phone)}`}</small></span>
+                <span>{shortDate(b.date, { weekday: 'short', day: 'numeric', month: 'short', year: b.date.slice(0, 4) === overview.today.slice(0, 4) ? undefined : 'numeric' })}<small>{span(b.begins, b.mins)}</small></span>
                 <span className="record-made">{b.source === 'owner' ? 'Booked by you' : 'Website'}<small>{madeAt(b.created)}</small></span>
                 <span className="record-sum"><b>{rupees(b.amount)}</b><small>{b.status === 'cancelled' ? 'Cancelled' : b.paid ? '✓ Paid' : 'To collect'}</small></span>
               </button>

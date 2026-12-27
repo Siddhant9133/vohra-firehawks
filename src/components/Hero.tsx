@@ -6,15 +6,17 @@ import loungeTall from '../assets/lounge-city-tall.webp'
 import { dayName, goTo, type BookingState } from '../lib/useBooking'
 import type { Glass, Realm } from '../scene/glass'
 
-const words: Record<Realm, { lines: [string, string]; text: string; more: [id: string, label: string] }> = {
+const words: Record<Realm, { lines: [string, string]; text: string; book: [id: string, label: string]; more: [id: string, label: string] }> = {
   turf: {
     lines: ['Play under', 'the lights.'],
     text: 'Box cricket on floodlit turf, netted on every side. See which hours are free and book yours in a minute.',
+    book: ['book', 'Book the turf'],
     more: ['turf', 'See the turf'],
   },
   lounge: {
-    lines: ['Pads off.', 'Pads on.'],
+    lines: ['Sit back.', 'Press start.'],
     text: 'There is a PlayStation setup here too. Stay on after the match, or come in just to play.',
+    book: ['book-ps', 'Book the PS'],
     more: ['lounge', 'See the PS lounge'],
   },
 }
@@ -27,7 +29,7 @@ export function Hero({ booking }: { booking: BookingState }) {
   const glass = useRef<Glass | null>(null)
   const wanted = useRef(realm)
   const [live, setLive] = useState(false)
-  const { lines, text, more } = words[realm]
+  const { lines, text, book, more } = words[realm]
 
   useEffect(() => {
     wanted.current = realm
@@ -100,7 +102,7 @@ export function Hero({ booking }: { booking: BookingState }) {
           <h1><span data-print>{lines[0]}</span> <span data-print>{lines[1]}</span></h1>
           <p>{text}</p>
           <div className="hero-actions">
-            <a className="button" href="#book">Book the turf</a>
+            <a className="button" href={`#${book[0]}`}>{book[1]}</a>
             <a className="hero-more" href={`#${more[0]}`}>{more[1]}</a>
           </div>
         </div>
@@ -110,7 +112,8 @@ export function Hero({ booking }: { booking: BookingState }) {
             <button type="button" aria-pressed={realm === 'lounge'} onClick={() => setRealm('lounge')}>PS lounge</button>
           </div>
           {live && !thrown && realm === 'turf' && <p className="hero-hint">Tap the glass to bowl one</p>}
-          {next !== undefined && (
+          {/* The free hour and its price are the turf's */}
+          {realm === 'turf' && next !== undefined && (
             <button type="button" className="hero-next" onClick={() => { pick(date, [next]); goTo('book') }}>
               <span>Next free</span> <b>{day === 'Today' || day === 'Tomorrow' ? day : longDay(day)}, {clock(next)}</b> <span>{rupees(priceOf(date, next))}</span>
             </button>

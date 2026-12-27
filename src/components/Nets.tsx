@@ -1,8 +1,10 @@
+import { kindNames, lengthOf, netMinutes, netPrice, rupees, venue } from '../../shared/venue'
 import tall from '../assets/nets-tall.webp'
 import wide from '../assets/nets-wide.webp'
+import { goTo, type BookingState } from '../lib/useBooking'
 
 /** The batter's view down the pitch: a still picture, with the way to book beside it. */
-export function Nets() {
+export function Nets({ booking }: { booking: BookingState }) {
   return (
     <section id="nets" className="nets" aria-labelledby="nets-title">
       <div className="nets-stage">
@@ -12,9 +14,10 @@ export function Nets() {
         </picture>
         <div className="nets-card pane">
           <h2 id="nets-title">Get your eye in</h2>
-          <p>Book an hour of net practice for two to six of you. One bats, the rest bowl, and everyone gets a proper go.</p>
+          <p>Pay for the overs you play, not for a whole hour. Pick a net, say how many overs, and it is yours for as long as they take.</p>
+          <dl className="nets-prices">{[10, 20].map((overs) => <div key={overs}><dt>{overs} overs</dt><dd>{rupees(netPrice(overs))}<small>{lengthOf(netMinutes(overs))}</small></dd></div>)}</dl>
           <div className="nets-go">
-            <a className="button" href="#book">Book a slot</a>
+            {venue.nets.ids.map((net) => <button key={net} type="button" className="button" onClick={() => { booking.choose(net); goTo('book') }}>{kindNames[net]}</button>)}
             <a className="hero-more" href="#play">Plan a game</a>
           </div>
         </div>

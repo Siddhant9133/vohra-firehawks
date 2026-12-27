@@ -1,32 +1,41 @@
 import { useEffect, useRef, useState } from 'react'
-import { longDate, rupees } from '../../shared/venue'
+import { kindNames, longDate, netsOf, rupees, venue, type Busy, type Kind, type Range } from '../../shared/venue'
 import type { Booking } from '../lib/api'
 import { span } from '../lib/useBooking'
 
-export type Day = { date: string; bookings: Booking[]; blocked: number[] }
-export type Sum = { bookings: number; hours: number; amount: number; paid: number }
+export type Day = { date: string; bookings: Booking[]; closed: Busy }
+export type Sum = { bookings: number; mins: number; amount: number; paid: number }
 export type Overview = {
   today: string
-  hour: number
+  /** Minute of the day, down to the last five */
+  minute: number
   latest: Booking[]
-  days: { date: string; bookings: number; hours: number; amount: number; due: number; closed: number }[]
+  days: { date: string; bookings: number; mins: number; amount: number; due: number; busy: number }[]
   sums: { today: Sum; month: Sum; year: Sum }
   unpaid: { count: number; amount: number; list: Booking[] }
 }
 /** What the panel on the side shows: a form for a new booking, or one that is there. */
-export type Sheet = { kind: 'new'; date: string; hours: number[] } | { kind: 'view'; booking: Booking }
+export type Sheet = { kind: 'new'; date: string; net: Kind; begins: number | null } | { kind: 'view'; booking: Booking }
 export type Act = (path: string, body: unknown, said?: string) => Promise<boolean>
 
-export const noSum: Sum = { bookings: 0, hours: 0, amount: 0, paid: 0 }
+export const noSum: Sum = { bookings: 0, mins: 0, amount: 0, paid: 0 }
 export const addUp = (rows: Sum[]) =>
-  rows.reduce((all, row) => ({ bookings: all.bookings + row.bookings, hours: all.hours + row.hours, amount: all.amount + row.amount, paid: all.paid + row.paid }), noSum)
+  rows.reduce((all, row) => ({ bookings: all.bookings + row.bookings, mins: all.mins + row.mins, amount: all.amount + row.amount, paid: all.paid + row.paid }), noSum)
+
+/** What is gone on each net: the bookings and what the owner closed. */
+export const busyOf = (day: Day) =>
+  Object.fromEntries(venue.nets.ids.map((net) => [net, [...day.closed[net], ...day.bookings.filter((b) => b.status === 'confirmed' && netsOf(b.net).includes(net)).map((b): Range => [b.begins, b.begins + b.mins])].sort((a, b) => a[0] - b[0])])) as Busy
+/** "Whole turf, Friendly match" or "Arm thrower, 20 overs" */
+export const whatOf = (b: Booking) => `${kindNames[b.net]}, ${b.net === 'turf' ? b.format : `${b.overs} overs`}`
+/** Minutes as hours, to one place. */
+export const hoursOf = (mins: number) => Math.round(mins / 6) / 10
 
 export const shortDate = (date: string, parts: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat('en-IN', { ...parts, timeZone: 'UTC' }).format(Date.parse(date))
 export const madeAt = (iso: string) => new Intl.DateTimeFormat('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit', timeZone: 'Asia/Kolkata' }).format(Date.parse(iso))
 export const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`
 export const phoneText = (phone: string) => `${phone.slice(0, 5)} ${phone.slice(5)}`
 export const greet = (b: Booking) =>
-  `https://wa.me/91${b.phone}?text=${encodeURIComponent(`Hi ${b.name}, your Vohra Firehawks slot is confirmed: ${longDate(b.date)}, ${span(b.start, b.hours)}. Reference ${b.ref}. ${rupees(b.amount)}, ${b.paid ? 'paid. Thank you!' : 'pay at the turf.'}`)}`
+  `https://wa.me/91${b.phone}?text=${encodeURIComponent(`Hi ${b.name}, your Vohra Firehawks slot is confirmed: ${whatOf(b)}, ${longDate(b.date)}, ${span(b.begins, b.mins)}. Reference ${b.ref}. ${rupees(b.amount)}, ${b.paid ? 'paid. Thank you!' : 'pay at the turf.'}`)}`
 
 /** Counts from the last number to the next one. */
 export function useCount(to: number) {

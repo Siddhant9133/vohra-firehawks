@@ -1,9 +1,10 @@
 import { cloud } from '../content/cloud'
 import { online, showcase } from '../content/site'
 import { Refusal } from '../../shared/booking.ts'
+import type { Kind } from '../../shared/venue.ts'
 
 export type Booking = {
-  ref: string; date: string; start: number; hours: number; name: string; phone: string; team: string
+  ref: string; date: string; net: Kind; overs: number; begins: number; mins: number; name: string; phone: string; team: string
   format: string; players: number; amount: number; status: 'confirmed' | 'cancelled'; paid: number; created: string; canCancel?: boolean; source?: 'online' | 'owner'
 }
 

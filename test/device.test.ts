@@ -57,20 +57,26 @@ test('the panel in the browser answers just like the server', async () => {
   await add({ date: '2027-01-08', hours: [7], name: '100% Zed' })
   await add({ date: '2026-12-30', hours: [7, 8], amount: 1800 })
   for (const wrong of [{ hours: [] }, { hours: [6], date: '2030-01-01' }, { date: '2027-01-08', hours: [9], amount: 1.5 }, { date: '2027-01-08', hours: [9], phone: '12' }]) await add(wrong)
-  const slot = { date: '2027-01-08', hour: 12 }
+  const slot = { date: '2027-01-08', begins: 720, mins: 60 }
   await both('/owner/block', () => slot)
   await both('/owner/block', () => slot)
-  await both('/owner/block', () => ({ ...slot, hour: 7 }))
+  await both('/owner/block', () => ({ ...slot, begins: 420 }))
   await add({ date: '2027-01-08', hours: [11, 12] })
-  await both('/owner/block', () => ({ ...slot, hour: 13 }))
-  await both('/owner/unblock', () => ({ ...slot, hour: 13 }))
+  await both('/owner/block', () => ({ ...slot, begins: 780 }))
+  await both('/owner/unblock', () => ({ ...slot, begins: 780 }))
+  await both('/owner/block', () => ({ ...slot, net: 'arm', begins: 900 }))
+  await both('/owner/unblock', () => ({ ...slot, net: 'arm', begins: 915, mins: 15 })) // the middle of it
+  await add({ date: '2027-01-08', net: 'arm', overs: 10, begins: 910 }) // refused: closed
+  await add({ date: '2027-01-08', net: 'arm', overs: 20, begins: 960, name: 'Net' })
+  await add({ date: '2027-01-08', net: 'bowl', overs: 10, begins: 970 })
+  await add({ date: '2027-01-08', hours: [16] }) // refused: the nets are in use
   await both('/owner/paid', (side) => ({ ref: refs[0][side], paid: true }))
   await both('/owner/cancel', (side) => ({ ref: refs[2][side] }))
   await both('/owner/cancel', () => ({ ref: 'VF-NONE22' }))
   await add({ date: '2027-01-08', hours: [7] }) // the hour is free again
   for (const path of ['/owner/overview', '/owner/day?date=2027-01-06', '/owner/day?date=2027-01-08', '/owner/day?date=x', '/owner/revenue?year=2027', '/owner/revenue?year=2026', '/owner/revenue?year=x']) await both(path)
   for (const words of ['asha', 'TIGERS', '100%', '43210', '%%', 'x', 'nobody']) await both('/owner/search', () => ({ words }))
-  assert.equal(refs.length, 5)
+  assert.equal(refs.length, 7)
 })
 
 test('two tabs booking one hour: one gets it', async () => {

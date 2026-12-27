@@ -49,14 +49,16 @@ export function Lounge({ booking }: { booking: BookingState }) {
         <div className="wait">
           <p className="wait-say">There is a PS lounge at Vohra Firehawks too. Play FIFA, GTA and many more until it is your turn on the turf.</p>
           <ol>
-            <li><b>Come early</b><span>Your slot starts on the hour{next !== undefined ? `. The next free one is ${clock(next)}` : ''}.</span></li>
+            <li><b>Come early</b><span>Ten minutes before your slot is plenty{next !== undefined ? `. The next free hour on the turf is ${clock(next)}` : ''}.</span></li>
             <li><b>Pick up a controller</b><span>Ask the team for a free PS setup and choose a game.</span></li>
             <li><b>Walk out to bat</b><span>When your hour comes up, the turf is yours. Open {clock(venue.opens)} to {clock(venue.closes)}.</span></li>
           </ol>
-          <div className="wait-more">
+          <div className="wait-more" id="book-ps">
+            <h3>Book the PS</h3>
             {facts.length > 0 && <dl>{facts.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>}
-            <p>PS time is not part of online booking yet, so ask at the turf. The room and the pictures on its screen are drawn for this page; the real titles are on the console.</p>
-            {contact.phone && <a className="button quiet" href={`https://wa.me/91${contact.phone}?text=${encodeURIComponent('Hi, is a PS setup free at Vohra Firehawks?')}`} target="_blank" rel="noopener">Ask on WhatsApp</a>}
+            <p>PS time is not on the online calendar yet. {contact.phone ? 'Message us and we will keep a setup for you.' : 'Ask the team at the turf and they will set you up.'}</p>
+            {contact.phone && <a className="button" href={`https://wa.me/91${contact.phone}?text=${encodeURIComponent('Hi, I want to book a PS setup at Vohra Firehawks.')}`} target="_blank" rel="noopener">Book the PS on WhatsApp</a>}
+            <p className="wait-note">The room and the pictures on its screen are drawn for this page. The real titles are on the console.</p>
           </div>
         </div>
       </div>

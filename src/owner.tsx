@@ -1,7 +1,7 @@
 import '@fontsource-variable/archivo/wght.css'
 import { StrictMode, useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 import { createRoot } from 'react-dom/client'
-import { longDate, rupees, todayAt, venue } from '../shared/venue'
+import { longDate, rupees, todayAt, kindFree, opensAt } from '../shared/venue'
 import night from './assets/night.webp'
 import { Field } from './components/Field'
 import { Brand } from './components/Mark'
@@ -17,7 +17,7 @@ import { Money } from './owner/Money'
 import { OnDevice, Restore } from './owner/OnDevice'
 import { Records, type Filter } from './owner/Records'
 import { Revenue, type Period } from './owner/Revenue'
-import { plural, type Act, type Day, type Overview, type Sheet } from './owner/shared'
+import { busyOf, plural, type Act, type Day, type Overview, type Sheet } from './owner/shared'
 import './styles/base.css'
 import './styles/owner.css'
 
@@ -70,8 +70,8 @@ function Owner() {
       known.current = new Set([...(before ?? []), ...overview.latest.map((b) => b.ref)])
       const fresh = before ? overview.latest.filter((b) => !before.has(b.ref) && b.status === 'confirmed' && b.source !== 'owner') : []
       if (fresh.length) {
-        bell.current?.ring(fresh.map((b) => `${b.name}: ${longDate(b.date)}, ${span(b.start, b.hours)}`))
-        setSaid({ text: `New booking: ${fresh[0].name}, ${longDate(fresh[0].date)}, ${span(fresh[0].start, fresh[0].hours)}.` })
+        bell.current?.ring(fresh.map((b) => `${b.name}: ${longDate(b.date)}, ${span(b.begins, b.mins)}`))
+        setSaid({ text: `New booking: ${fresh[0].name}, ${longDate(fresh[0].date)}, ${span(fresh[0].begins, fresh[0].mins)}.` })
       }
     } catch (problem) {
       if (turn !== latestLoad.current) return
@@ -149,13 +149,14 @@ function Owner() {
       </main>
     )
 
-  const { today, hour, sums, unpaid } = overview
+  const { today, minute, sums, unpaid } = overview
   const now = periodOf(today)
   const addNew = () => {
     // Somebody is standing at the turf: start with the hour it is now, if that is free
     const on = tab === 'day' ? date : today
-    const free = on === today && hour >= venue.opens && day?.date === today && !day.blocked.includes(hour) && !day.bookings.some((b) => b.status === 'confirmed' && hour >= b.start && hour < b.start + b.hours)
-    setSheet({ kind: 'new', date: on, hours: free ? [hour] : [] })
+    const hour = Math.floor(minute / 60) * 60
+    const free = on === today && hour >= opensAt && day?.date === today && kindFree(busyOf(day), 'turf', hour, hour + 60)
+    setSheet({ kind: 'new', date: on, net: 'turf', begins: free ? hour : null })
   }
   const tiles = [
     { name: 'Today', sum: sums.today.amount, note: `${rupees(sums.today.paid)} collected`, go: () => goToDay(today) },
@@ -188,7 +189,7 @@ function Owner() {
       </main>
       {sheet && <BookingSheet sheet={sheet} show={setSheet} act={act} goToDay={goToDay} made={(booking) => {
         setSheet({ kind: 'view', booking })
-        setSaid({ text: `${booking.name} is booked for ${span(booking.start, booking.hours)}.` })
+        setSaid({ text: `${booking.name} is booked for ${span(booking.begins, booking.mins)}.` })
         void load()
       }} />}
       <p ref={noteRef} popover="manual" className="said" role="status">{said?.text}</p>
