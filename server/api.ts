@@ -1,20 +1,10 @@
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto'
 import type { IncomingMessage, ServerResponse } from 'node:http'
-import { addDays, allHours, bookableDates, clock, formats, hourAt, isDate, mobile, startOf, todayAt, totalOf, venue } from '../shared/venue.ts'
+import { Refusal, readBooking, readOwnBooking, readSlot, text, type Body } from '../shared/booking.ts'
+import { hourAt, isDate, mobile, startOf, todayAt, venue } from '../shared/venue.ts'
 import type { Booking, Store } from './store.ts'
 
-class Refusal extends Error {
-  status: number
-  field?: string
-  constructor(status: number, message: string, field?: string) {
-    super(message)
-    this.status = status
-    this.field = field
-  }
-}
-
 type Options = { store: Store; password: string; now?: () => number; trustProxy?: boolean; /** The header in which the host puts the visitor's address */ ipHeader?: string }
-type Body = Record<string, unknown>
 
 const SESSION_MS = 12 * 3600_000
 const COOKIE = 'vf_owner'
@@ -76,29 +66,6 @@ export function createApi({ store, password, now = Date.now, trustProxy = false,
     return turn
   }
 
-  /** The owner may also book hours that have started, longer games, and people who leave no number. */
-  function readBooking(body: Body, byOwner = false) {
-    const { date, hours, format } = body
-    if (!isDate(date)) throw new Refusal(400, 'Pick a day from the list.', byOwner ? 'date' : undefined)
-    const today = todayAt(now())
-    if (byOwner ? date < addDays(today, -366) || date > addDays(today, 366) : !bookableDates(now()).includes(date))
-      throw new Refusal(400, byOwner ? 'Pick a day within a year of today.' : 'Pick a day from the list.', byOwner ? 'date' : undefined)
-    const most = byOwner ? allHours.length : venue.maxHours
-    if (!Array.isArray(hours) || !hours.length || hours.length > most) throw new Refusal(400, `Pick between 1 and ${most} hours.`, byOwner ? 'hours' : undefined)
-    if (!hours.every((hour, i) => allHours.includes(hour) && (i === 0 || hour === hours[i - 1] + 1)))
-      throw new Refusal(400, 'Pick hours that follow each other.')
-    if (!byOwner && startOf(date, hours[0]) <= now()) throw new Refusal(409, `${clock(hours[0])} has already started. Pick a later hour.`)
-    const name = text(body.name, 60)
-    if (name.length < 2) throw new Refusal(400, 'Enter your name.', 'name')
-    const given = text(body.phone, 20)
-    const phone = byOwner && !given ? '' : mobile(given)
-    if (phone === null) throw new Refusal(400, 'Enter a 10-digit Indian mobile number.', 'phone')
-    const players = Number(body.players)
-    if (!Number.isInteger(players) || players < 1 || players > venue.maxPlayers) throw new Refusal(400, `Enter between 1 and ${venue.maxPlayers} players.`, 'players')
-    if (!formats.includes(format as never)) throw new Refusal(400, 'Pick what you are playing.', 'format')
-    return { date, start: hours[0] as number, hours: hours.length, name, phone, players, format: format as string, team: text(body.team, 60), amount: totalOf(date, hours) }
-  }
-
   async function findOwn(body: Body) {
     const booking = await store.find(text(body.ref, 12).toUpperCase())
     const phone = mobile(text(body.phone, 20))
@@ -110,16 +77,11 @@ export function createApi({ store, password, now = Date.now, trustProxy = false,
     booking.status === 'confirmed' && startOf(booking.date, booking.start) - now() >= venue.cancelHours * 3600_000
   const forPlayer = (booking: Booking) => ({ ...booking, canCancel: canCancel(booking) })
 
-  function ownerSlot(body: Body) {
-    if (!isDate(body.date) || !allHours.includes(body.hour as number)) throw new Refusal(400, 'That is not one of the turf’s hours.')
-    return [body.date, body.hour as number] as const
-  }
-
   const routes: Record<string, (req: IncomingMessage, res: ServerResponse, body: Body, url: URL) => unknown> = {
     'GET /api/availability': async () => ({ now: now(), taken: await store.taken(todayAt(now()), venue.daysAhead) }),
     'POST /api/bookings': async (req, res, body) => {
       limit(req, 'book', 12)
-      const wanted = readBooking(body)
+      const wanted = readBooking(body, now())
       const booking = await inLine(async () => {
         if (await store.upcomingFor(wanted.phone, todayAt(now())) >= venue.maxPerPhone)
           throw new Refusal(409, `This number already has ${venue.maxPerPhone} upcoming bookings.`, 'phone')
@@ -178,10 +140,8 @@ export function createApi({ store, password, now = Date.now, trustProxy = false,
     },
     'POST /api/owner/bookings': async (req, res, body) => {
       await requireOwner(req)
-      const wanted = readBooking(body, true)
-      const amount = body.amount ?? wanted.amount
-      if (!Number.isInteger(amount) || (amount as number) < 0 || (amount as number) > 500_000) throw new Refusal(400, 'Enter an amount in whole rupees, up to ₹5,00,000.', 'amount')
-      const booking = await changing(store.book({ ...wanted, amount: amount as number, paid: body.paid === true ? 1 : 0, source: 'owner' }))
+      const wanted = readOwnBooking(body, now())
+      const booking = await changing(store.book({ ...wanted, source: 'owner' }))
       if (!booking) throw new Refusal(409, 'One of those hours was just booked or is closed. Pick again.', 'hours')
       res.statusCode = 201
       return booking
@@ -194,12 +154,12 @@ export function createApi({ store, password, now = Date.now, trustProxy = false,
     },
     'POST /api/owner/block': async (req, _res, body) => {
       await requireOwner(req)
-      if (!(await changing(store.block(...ownerSlot(body))))) throw new Refusal(409, 'That hour is already booked or closed.')
+      if (!(await changing(store.block(...readSlot(body))))) throw new Refusal(409, 'That hour is already booked or closed.')
       return { ok: true }
     },
     'POST /api/owner/unblock': async (req, _res, body) => {
       await requireOwner(req)
-      return { ok: await changing(store.unblock(...ownerSlot(body))) }
+      return { ok: await changing(store.unblock(...readSlot(body))) }
     },
     'POST /api/owner/paid': async (req, _res, body) => {
       await requireOwner(req)
@@ -232,8 +192,6 @@ export function createApi({ store, password, now = Date.now, trustProxy = false,
     }
   }
 }
-
-const text = (value: unknown, max: number) => (typeof value === 'string' ? value.replace(/\s+/g, ' ').trim().slice(0, max) : '')
 
 async function readJson(req: IncomingMessage): Promise<Body> {
   // A form on another website cannot send this type, so it cannot act for a signed-in owner

@@ -35,7 +35,7 @@ createServer((req, res) => {
     return void res.writeHead(400).end()
   }
   if (path === '/') path = '/index.html'
-  if (path === '/owner') path = '/owner.html'
+  if (path === '/owner' || path === '/admin' || path === '/admin/') path = '/owner.html'
   const file = resolve(root, `.${path}`)
   const found = file.startsWith(root + sep) && existsSync(file) && statSync(file).isFile()
   if (!found) return void res.writeHead(404, { 'Content-Type': 'text/plain' }).end('Page not found')

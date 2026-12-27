@@ -179,7 +179,7 @@ export function Visit() {
           <nav aria-label="Footer">
             <a href="#turf">The turf</a><a href="#lounge">PS lounge</a><a href="#nets">The nets</a><a href="#play">Plan a game</a><a href="#know">Prices</a>
             {instagram && <a href={`https://www.instagram.com/${instagram}/`} target="_blank" rel="noopener">Instagram</a>}
-            {!showcase && <a href="/owner.html">Owner sign in</a>}
+            {!showcase && <a href="/admin">Owner sign in</a>}
           </nav>
           <small>© {new Date().getFullYear()} Vohra Firehawks</small>
         </footer>

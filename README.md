@@ -8,7 +8,7 @@ Double-click **Start website.bat**, or:
 
     npm ci
     npm run build
-    npm start        # http://localhost:4173, owner page at /owner
+    npm start        # http://localhost:4173, owner page at /admin
 
 `npm run dev` starts a development server with the same booking API. `npm test` runs the booking tests. Node 24 or newer is needed.
 
@@ -56,7 +56,7 @@ Run `npm run build` and restart after a change.
 
 ## GitHub Pages
 
-`.github/workflows/pages.yml` puts a showcase copy on GitHub Pages after every push. Pages cannot run the booking server, so that copy says "Online booking opens soon" and has no owner page. To build it here: `VITE_SHOWCASE=1 npx vite build`.
+`.github/workflows/pages.yml` puts a showcase copy on GitHub Pages after every push. Pages cannot run the booking server, so that copy says "Online booking opens soon". Its owner page is at `/admin` and works without a server: the bookings stay in the browser, locked with a password that the owner picks on the first visit (`src/lib/device.ts`). It is for one device, and separate from the bookings of the real server. To build it here: `VITE_SHOWCASE=1 npx vite build`.
 
 ## Hosting for free: Render and Turso
 

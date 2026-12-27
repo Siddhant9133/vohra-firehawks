@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { rupees } from '../../shared/venue'
+import { showcase } from '../content/site'
 import { call, messageOf, type Booking } from '../lib/api'
 import { span } from '../lib/useBooking'
 import { madeAt, phoneText, plural, shortDate, type Act, type Overview, type Sheet } from './shared'
@@ -51,7 +52,7 @@ export function Records({ overview, filter, setFilter, isNew, news, markSeen, sh
             </li>
           ))}
         </ul>
-      ) : <p className="empty pane">{found ? 'No booking matches that.' : filter === 'unpaid' ? 'Everything is paid. Nothing to chase.' : 'No bookings yet. A new one shows up here within ten seconds.'}</p>}
+      ) : <p className="empty pane">{found ? 'No booking matches that.' : filter === 'unpaid' ? 'Everything is paid. Nothing to chase.' : showcase ? 'No bookings yet. Press Add booking to make the first one.' : 'No bookings yet. A new one shows up here within ten seconds.'}</p>}
     </section>
   )
 }

@@ -5,13 +5,16 @@ import { longDate, rupees, todayAt, venue } from '../shared/venue'
 import night from './assets/night.webp'
 import { Field } from './components/Field'
 import { Brand } from './components/Mark'
+import { showcase } from './content/site'
 import { ApiError, call, messageOf, type Booking } from './lib/api'
 import { chime, type Alerts } from './lib/chime'
+import { isNew as isNewBrowser } from './lib/device'
 import { followPointer } from './lib/followPointer'
 import { span } from './lib/useBooking'
 import { BookingSheet } from './owner/BookingSheet'
 import { DayBoard } from './owner/DayBoard'
 import { Money } from './owner/Money'
+import { OnDevice, Restore } from './owner/OnDevice'
 import { Records, type Filter } from './owner/Records'
 import { Revenue, type Period } from './owner/Revenue'
 import { plural, type Act, type Day, type Overview, type Sheet } from './owner/shared'
@@ -37,6 +40,7 @@ function Owner() {
   const [sheet, setSheet] = useState<Sheet | null>(null)
   const [said, setSaid] = useState<{ text: string } | null>(null)
   const [seen, setSeen] = useState(() => localStorage.getItem(SEEN) ?? '')
+  const [first, setFirst] = useState(() => showcase && isNewBrowser())
   const [alerts, setAlerts] = useState<Alerts | null>(null)
   const known = useRef<Set<string> | null>(null)
   const wasToday = useRef(date)
@@ -131,12 +135,14 @@ function Owner() {
         <img src={night} alt="" />
         <form className="pane" onSubmit={signIn}>
           <Brand />
-          <h1>Good to see you, captain.</h1>
-          <Field label="Owner password" name="password" type={shown ? 'text' : 'password'} autoComplete="current-password" autoCapitalize="none" spellCheck={false} required />
+          <h1>{first ? 'Choose your owner password.' : 'Good to see you, captain.'}</h1>
+          {first && <p>It locks the bookings you keep in this browser. Write it down: nobody can reset it for you.</p>}
+          <Field label={first ? 'New password, at least 8 characters' : 'Owner password'} name="password" type={shown ? 'text' : 'password'} autoComplete={first ? 'new-password' : 'current-password'} minLength={first ? 8 : undefined} autoCapitalize="none" spellCheck={false} required />
           <label className="check"><input type="checkbox" checked={shown} onChange={(event) => setShown(event.target.checked)} />Show password</label>
           {(error || offline) && <p className="problem" role="alert">{error || offline}</p>}
-          <button className="button wide">Sign in</button>
-          <a href="/">Back to the website</a>
+          <button className="button wide">{first ? 'Save and open the panel' : 'Sign in'}</button>
+          {first && <Restore done={() => { setFirst(false); setError('') }} />}
+          <a href={import.meta.env.BASE_URL}>Back to the website</a>
         </form>
       </main>
     )
@@ -158,13 +164,13 @@ function Owner() {
   return (
     <>
       <header className="bar">
-        <a href="/" aria-label="Vohra Firehawks website"><Brand /></a>
+        <a href={import.meta.env.BASE_URL} aria-label="Vohra Firehawks website"><Brand /></a>
         <nav aria-label="Owner pages">{tabs.map(([id, name]) => (
           <button key={id} type="button" aria-current={tab === id ? 'page' : undefined} onClick={() => setTab(id)}>{name}{id === 'records' && news > 0 && <em aria-label={`${news} new`}>{news}</em>}</button>
         ))}</nav>
         <div>
-          <button type="button" className="button small quiet" aria-pressed={Boolean(alerts)} onClick={() => { if (alerts) { alerts.stop(); setAlerts(null) } else setAlerts(chime()) }}>{alerts ? 'Alerts on' : 'Get alerts'}</button>
-          <button type="button" className="button small quiet" onClick={() => { known.current = null; void act('/owner/logout', {}) }}>Sign out</button>
+          {!showcase && <button type="button" className="button small quiet" aria-pressed={Boolean(alerts)} onClick={() => { if (alerts) { alerts.stop(); setAlerts(null) } else setAlerts(chime()) }}>{alerts ? 'Alerts on' : 'Get alerts'}</button>}
+          <button type="button" className="button small quiet" onClick={() => { known.current = null; setFirst(false); void act('/owner/logout', {}) }}>Sign out</button>
           <button type="button" className="button small ember" onClick={addNew}>+ Add booking</button>
         </div>
       </header>
@@ -176,6 +182,7 @@ function Owner() {
         {tab === 'day' && <DayBoard date={date} setDate={setDate} day={day} overview={overview} show={setSheet} act={act} />}
         {tab === 'revenue' && <Revenue period={period} setPeriod={setPeriod} overview={overview} goToDay={goToDay} />}
         {tab === 'records' && <Records overview={overview} filter={filter} setFilter={setFilter} isNew={isNew} news={news} markSeen={markSeen} show={setSheet} act={act} />}
+        {showcase && <OnDevice />}
       </main>
       {sheet && <BookingSheet sheet={sheet} show={setSheet} act={act} goToDay={goToDay} made={(booking) => {
         setSheet({ kind: 'view', booking })

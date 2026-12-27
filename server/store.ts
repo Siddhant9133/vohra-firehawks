@@ -116,7 +116,7 @@ export async function openStore(db: Db) {
       const phone = digits.length >= 4 ? like(digits.slice(-10)) : ''
       return all<Booking>(
         `SELECT * FROM bookings WHERE name LIKE ? ESCAPE '\\' OR team LIKE ? ESCAPE '\\' OR ref LIKE ? ESCAPE '\\'
-         OR (? <> '' AND phone LIKE ?) ORDER BY date DESC, start DESC LIMIT ?`,
+         OR (? <> '' AND phone LIKE ?) ORDER BY date DESC, start DESC, created DESC LIMIT ?`,
         like(words), like(words), like(words), phone, phone, count)
     },
 
@@ -132,7 +132,7 @@ export async function openStore(db: Db) {
         ['SELECT date, COUNT(*) AS closed FROM slots WHERE ref IS NULL AND date BETWEEN ? AND ? GROUP BY date', today, last],
         sum(today, today), sum(`${month}-01`, `${month}-31`), sum(`${year}-01-01`, `${year}-12-31`),
         [`SELECT COUNT(*) AS count, COALESCE(SUM(amount), 0) AS amount ${owed}`, today, today, hour],
-        [`SELECT * ${owed} ORDER BY date DESC, start DESC LIMIT 200`, today, today, hour],
+        [`SELECT * ${owed} ORDER BY date DESC, start DESC, created DESC LIMIT 200`, today, today, hour],
       )
       return {
         latest: latest.rows as Booking[],

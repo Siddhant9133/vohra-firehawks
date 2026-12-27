@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
+import { showcase } from '../content/site'
 import { allHours, clock, formats, longDate, priceOf, rupees, totalOf, venue } from '../../shared/venue'
 import { Field } from '../components/Field'
 import { ApiError, call, messageOf, type Booking } from '../lib/api'
@@ -77,7 +78,7 @@ function NewBooking({ start, made }: { start: { date: string; hours: number[] };
   return (
     <form onSubmit={submit} noValidate>
       <h2 id="sheet-title">Book for someone</h2>
-      <p className="fine">For a walk-in or a phone call. The hour is taken off the website straight away.</p>
+      <p className="fine">For a walk-in or a phone call.{!showcase && ' The hour is taken off the website straight away.'}</p>
       <Field label="Day" type="date" value={date} required error={errors.date} onChange={(event) => { if (event.target.value) { setDate(event.target.value); setPrice(null); setErrors({}) } }} />
       <fieldset className="hours">
         <legend>Hours <span>{hours.length ? span(hours[0], hours.length) : 'Pick one or more in a row'}</span></legend>

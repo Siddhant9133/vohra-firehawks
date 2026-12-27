@@ -233,3 +233,14 @@ body { background: radial-gradient(900px 520px at 82% -160px, rgb(255 74 28 / 0.
   .hours > div { grid-template-columns: repeat(5, 1fr); }
   .said { left: 1rem; bottom: 1rem; }
 }
+
+/* The panel on GitHub Pages, which keeps its bookings in the browser */
+.on-device { display: flex; align-items: center; justify-content: space-between; gap: 1rem 2rem; margin-top: 3rem; padding: 1.25rem 1.4rem; }
+.on-device p { max-width: 46rem; color: var(--soft); font-size: 0.9375rem; }
+.on-device b { color: var(--ink); }
+.restore { min-height: 32px; color: var(--soft); cursor: pointer; }
+.restore span { color: var(--ink); text-decoration: underline; text-underline-offset: 4px; }
+.restore:focus-within span { outline: 2px solid var(--lamp); outline-offset: 4px; }
+.restore input { position: absolute; width: 1px; height: 1px; opacity: 0; }
+.restore b { display: block; margin-top: 0.5rem; color: var(--ink); }
+@media (max-width: 700px) { .on-device { flex-direction: column; align-items: start; } }
