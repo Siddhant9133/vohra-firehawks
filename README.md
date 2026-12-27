@@ -56,7 +56,20 @@ Run `npm run build` and restart after a change.
 
 ## GitHub Pages
 
-`.github/workflows/pages.yml` puts a showcase copy on GitHub Pages after every push. Pages cannot run the booking server, so that copy says "Online booking opens soon". Its owner page is at `/admin` and works without a server: the bookings stay in the browser, locked with a password that the owner picks on the first visit (`src/lib/device.ts`). It is for one device, and separate from the bookings of the real server. To build it here: `VITE_SHOWCASE=1 npx vite build`.
+`.github/workflows/pages.yml` puts the website on GitHub Pages after every push, with the owner page at `/admin`. Pages has no server, so there the browser talks to a free Supabase database. The database checks everything itself: prices, limits, double bookings and the owner password (`supabase/setup.sql`). `test/cloud.test.ts` holds it to the same answers as the server.
+
+To set it up:
+
+1. Make a free project on supabase.com, in Mumbai.
+2. SQL Editor: paste `supabase/setup.sql` and press Run.
+3. SQL Editor, in a new query: `select turf.set_password('your owner password');` with 10 characters or more. This is also how to change it later.
+4. Project Settings > API Keys: put the project URL and the publishable key in `src/content/cloud.ts`, and push.
+
+After a change in `shared/venue.ts` (prices, hours, rules), run `node scripts/setup-sql.ts` and then step 2 again. Bookings stay.
+
+Supabase pauses a free project after a week without visitors; `.github/workflows/keep-awake.yml` looks in twice a week to prevent that. Backups are up to you on the free plan.
+
+Without a project in `cloud.ts`, the website says "Online booking opens soon" and `/admin` keeps its bookings in the browser (`src/lib/device.ts`). To build this copy here: `VITE_SHOWCASE=1 npx vite build`.
 
 ## Hosting for free: Render and Turso
 

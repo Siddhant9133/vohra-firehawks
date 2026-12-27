@@ -1,3 +1,5 @@
+import { cloud } from '../content/cloud'
+import { online, showcase } from '../content/site'
 import { Refusal } from '../../shared/booking.ts'
 
 export type Booking = {
@@ -15,8 +17,32 @@ export class ApiError extends Error {
   }
 }
 
+const SESSION = 'vf-owner-session'
+/** One function of the database answers everything. See supabase/setup.sql. */
+async function callCloud<T>(address: string, given: Record<string, unknown> = {}): Promise<T> {
+  const [path, query] = address.split('?')
+  const body = { ...Object.fromEntries(new URLSearchParams(query)), ...given }
+  let response: Response
+  try {
+    response = await fetch(`${cloud.url}/rest/v1/rpc/api`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', apikey: cloud.key },
+      body: JSON.stringify({ path, body, session: path.startsWith('/owner/') ? (localStorage.getItem(SESSION) ?? '') : '' }),
+    })
+  } catch {
+    throw new ApiError(0, 'No connection. Check your internet and try again.')
+  }
+  const answer = await response.json().catch(() => null)
+  if (!response.ok || !answer?.status) throw new ApiError(response.status, 'Something went wrong. Please try again.')
+  if (answer.status !== 200) throw new ApiError(answer.status, answer.error, answer.field)
+  if (path === '/owner/login') localStorage.setItem(SESSION, answer.data.session)
+  if (path === '/owner/logout') localStorage.removeItem(SESSION)
+  return answer.data
+}
+
 export async function call<T>(path: string, body?: unknown): Promise<T> {
-  if (import.meta.env.VITE_SHOWCASE === '1') {
+  if (online) return callCloud<T>(path, body as Record<string, unknown>)
+  if (showcase) {
     const { device } = await import('./device.ts')
     try {
       return await device(path, body as Record<string, unknown>) as T

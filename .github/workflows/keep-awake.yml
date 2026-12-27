@@ -1,0 +1,28 @@
+name: Keep the booking database awake
+
+on:
+  schedule:
+    - cron: '17 3 * * 1,4'
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  look:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - run: |
+          node --input-type=module -e "
+          const { cloud } = await import('./src/content/cloud.ts')
+          if (!cloud.url) process.exit(0)
+          const res = await fetch(cloud.url + '/rest/v1/rpc/api', { method: 'POST', headers: { 'Content-Type': 'application/json', apikey: cloud.key }, body: JSON.stringify({ path: '/availability' }) })
+          const answer = await res.json()
+          if (answer.status !== 200) throw new Error('The booking database does not answer: ' + res.status)
+          console.log('Awake')
+          "

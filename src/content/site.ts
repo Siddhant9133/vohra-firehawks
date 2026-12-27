@@ -1,7 +1,11 @@
+import { cloud } from './cloud'
 import type { Format } from '../../shared/venue'
 
-/** True for the copy on GitHub Pages. There is no booking server there, so it must not take bookings. */
-export const showcase = import.meta.env.VITE_SHOWCASE === '1'
+const pages = import.meta.env.VITE_SHOWCASE === '1'
+/** On GitHub Pages with a database: booking works, straight from the browser to Supabase. */
+export const online = pages && cloud.url !== ''
+/** On GitHub Pages without one: it must not take bookings, because nobody would get them. */
+export const showcase = pages && !online
 
 /**
  * Words and contact details. Hours, prices and booking rules are in shared/venue.ts.

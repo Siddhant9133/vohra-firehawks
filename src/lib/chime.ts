@@ -25,7 +25,7 @@ export function chime() {
       play()
       if (!('Notification' in window) || Notification.permission !== 'granted') return
       try {
-        const note = new Notification(lines.length > 1 ? `${lines.length} new bookings` : 'New booking', { body: lines.join('\n'), icon: '/favicon.svg' })
+        const note = new Notification(lines.length > 1 ? `${lines.length} new bookings` : 'New booking', { body: lines.join('\n'), icon: `${import.meta.env.BASE_URL}favicon.svg` })
         note.onclick = () => { focus(); note.close() }
       } catch {} // Android has no notifications for a plain page. The sound still plays
     },

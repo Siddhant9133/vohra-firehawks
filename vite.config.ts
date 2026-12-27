@@ -1,4 +1,5 @@
 import { mkdirSync, renameSync } from 'node:fs'
+import { cloud } from './src/content/cloud.ts'
 import react from '@vitejs/plugin-react'
 import { defineConfig, type Plugin } from 'vite'
 
@@ -19,20 +20,25 @@ const bookingApi: Plugin = {
   },
 }
 
-/** VITE_SHOWCASE=1 makes the copy for GitHub Pages: no online booking, and an owner page at /admin that keeps its bookings in the browser. */
+/** VITE_SHOWCASE=1 makes the copy for GitHub Pages: booking through Supabase (src/content/cloud.ts), and the owner page at /admin. */
 const pages = process.env.VITE_SHOWCASE === '1'
 
 const home = 'https://siddhant9133.github.io/vohra-firehawks/'
-/** WhatsApp only shows a picture with a full address, and this copy cannot promise online booking. */
-const shareCard: Plugin = {
+/** WhatsApp only shows a picture with a full address, and without a database this copy cannot promise online booking. */
+const shareCard = (booking: boolean): Plugin => ({
   name: 'share-card',
-  transformIndexHtml: (html, { path }) => path !== '/index.html' ? html : html
-    .replace(/(og:image" content=")[^"]*/, `$1${home}og.jpg`)
-    .replace('</title>', `</title>\n    <meta property="og:url" content="${home}" />`)
-    .replace(' and PS Lounge, Book Online', ' and PS Lounge')
-    .replace('See the free hours live, book your slot online and pay at the turf.', 'See the turf, the prices and what your game costs each.')
-    .replace('Floodlit box cricket with live online booking, and', 'Floodlit box cricket, and'),
-}
+  transformIndexHtml(html, { path }) {
+    if (path !== '/index.html') return html
+    const card = html
+      .replace(/(og:image" content=")[^"]*/, `$1${home}og.jpg`)
+      .replace('</title>', `</title>\n    <meta property="og:url" content="${home}" />`)
+    if (booking) return card
+    return card
+      .replace(' and PS Lounge, Book Online', ' and PS Lounge')
+      .replace('See the free hours live, book your slot online and pay at the turf.', 'See the turf, the prices and what your game costs each.')
+      .replace('Floodlit box cricket with live online booking, and', 'Floodlit box cricket, and')
+  },
+})
 
 /** GitHub Pages opens a folder by its index.html, which makes the address end in /admin. */
 const adminFolder: Plugin = {
@@ -45,7 +51,7 @@ const adminFolder: Plugin = {
 
 export default defineConfig({
   base: pages ? '/vohra-firehawks/' : '/',
-  plugins: [react(), bookingApi, ...(pages ? [shareCard, adminFolder] : [])],
+  plugins: [react(), bookingApi, ...(pages ? [shareCard(Boolean(cloud.url || process.env.VITE_CLOUD_URL)), adminFolder] : [])],
   // The older target keeps media queries in the form that iPhones before iOS 16.4 understand
   build: { outDir: pages ? 'dist-pages' : 'dist', cssTarget: ['chrome100', 'safari15'], rollupOptions: { input: ['index.html', 'owner.html'] } },
 })

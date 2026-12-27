@@ -81,7 +81,9 @@ function Owner() {
   }, [date])
   useEffect(() => {
     void load()
-    const timer = setInterval(() => void load(), 10_000)
+    // Less often while nobody looks, but often enough for the alerts
+    let turn = 0
+    const timer = setInterval(() => { if (!document.hidden || ++turn % 3 === 0) void load() }, 10_000)
     return () => clearInterval(timer)
   }, [load])
   useEffect(() => {
